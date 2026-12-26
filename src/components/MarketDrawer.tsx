@@ -7,9 +7,11 @@ import {
   FARM_ASSETS,
   getAnimalBuyCost,
   getPenDurationMs,
+  getPenMaxCapacity,
   getPenYield,
   getSellPrice,
   ITEM_NAMES,
+  makePenKey,
   UPGRADES,
 } from '../game/catalog';
 import {
@@ -18,6 +20,7 @@ import {
   CropId,
   ItemId,
   MarketOrder,
+  PenKey,
   UpgradeId,
 } from '../game/types';
 import { ItemIcon } from './CropArt';
@@ -27,6 +30,7 @@ interface MarketViewProps {
   level: number;
   inventory: Record<ItemId, number>;
   animals: AnimalPenState[];
+  unlockedPens: PenKey[];
   orders: MarketOrder[];
   upgrades: Record<UpgradeId, number>;
   onSellOne: (itemId: ItemId) => void;
@@ -45,6 +49,7 @@ export function MarketView({
   level,
   inventory,
   animals,
+  unlockedPens,
   orders,
   upgrades,
   onSellOne,
@@ -173,11 +178,19 @@ export function MarketView({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
               {ANIMALS.map((def) => {
-                const count = animals.filter((a) => a.animalId === def.id).length;
+                const maxCap = getPenMaxCapacity(level);
+                const pen0Count = animals.filter((a) => a.animalId === def.id && a.penIndex === 0).length;
+                const pen1Count = animals.filter((a) => a.animalId === def.id && a.penIndex === 1).length;
+                const count = pen0Count + pen1Count;
+                const pen0Unlocked = unlockedPens.includes(makePenKey(def.id, 0)) || pen0Count > 0;
+                const pen1Unlocked = unlockedPens.includes(makePenKey(def.id, 1)) || pen1Count > 0;
+                const totalSlots = (pen0Unlocked ? maxCap : 0) + (pen1Unlocked ? maxCap : 0);
+                const canFit = !pen0Unlocked || pen0Count < maxCap || (pen1Unlocked && pen1Count < maxCap);
+                const targetCount = pen0Unlocked && pen0Count < maxCap ? pen0Count : pen1Count;
                 const locked = level < def.unlockLevel;
-                const buyCost = getAnimalBuyCost(def.id, count);
-                const canBuy = !locked && coins >= buyCost;
-                const nextCount = count + 1;
+                const buyCost = getAnimalBuyCost(def.id, targetCount);
+                const canBuy = !locked && canFit && coins >= buyCost;
+                const nextCount = targetCount + 1;
                 const nextYield = getPenYield(nextCount);
                 const nextSec = Math.round(getPenDurationMs(def.id, nextCount) / 1000);
 
@@ -206,15 +219,17 @@ export function MarketView({
                           {def.name}
                         </h4>
                         <span className="text-[11px] font-bold text-[#3E6B2E] tabular-nums whitespace-nowrap">
-                          هەیە: {count}
+                          {count}/{Math.max(maxCap, totalSlots)}
                         </span>
                       </div>
                       <p className="text-[11px] text-[#52614B] tabular-nums truncate">
                         {locked
                           ? `ئاستی ${def.unlockLevel} پێویستە`
-                          : count === 0
-                            ? `${def.productName} · ${def.produceSeconds} چرکە`
-                            : `دوای کڕین: +${nextYield} ${def.productName} · ${nextSec}چ`}
+                          : !canFit
+                            ? `پڕە · ئاستی ${level + 1} یان قەفەزی ٢`
+                            : count === 0
+                              ? `${def.productName} · ${def.produceSeconds} چرکە`
+                              : `دوای کڕین: +${nextYield} ${def.productName} · ${nextSec}چ`}
                       </p>
                       <button
                         type="button"
@@ -228,9 +243,11 @@ export function MarketView({
                       >
                         {locked
                           ? `ئاستی ${def.unlockLevel}`
-                          : count === 0
-                            ? `کڕین · ${buyCost} سکە`
-                            : `کڕینی زیادە · ${buyCost} سکە`}
+                          : !canFit
+                            ? `پڕە (${count}/${totalSlots})`
+                            : count === 0
+                              ? `کڕین · ${buyCost} سکە`
+                              : `کڕینی زیادە · ${buyCost} سکە`}
                       </button>
                     </div>
                   </div>
@@ -440,7 +457,7 @@ export function MarketView({
       {/* Upgrades Tab */}
       {subTab === 'upgrades' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {UPGRADES.map((u) => {
+          {UPGRADES.filter((u) => u.id !== 'field_size').map((u) => {
             const currentLvl = upgrades[u.id];
             const isMax = currentLvl >= u.maxLevel;
             const nextCost = isMax ? 0 : u.costs[currentLvl];
@@ -482,7 +499,7 @@ export function MarketView({
                         : 'bg-[#ECE6D8] text-[#7D7563] cursor-not-allowed'
                   }`}
                 >
-                  {isMax ? 'بەرزترین ئاست' : `پێشخستن · ${nextCost} سکە`}
+                  {isMax ? 'بەرزترین ئاست' : `پێشخستن · ${nextCost.toLocaleString('en-US')} دینار`}
                 </button>
               </div>
             );

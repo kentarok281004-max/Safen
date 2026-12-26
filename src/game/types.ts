@@ -6,13 +6,18 @@ export type CropId =
   | 'watermelon'
   | 'saffron';
 
-export type AnimalId = 'chicken' | 'sheep' | 'goat' | 'cow' | 'bee';
+export type AnimalId = 'chicken' | 'sheep' | 'goat' | 'cow' | 'peacock' | 'pig';
 
-export type ProductId = 'egg' | 'wool' | 'cheese' | 'milk' | 'honey';
+export type PenIndex = 0 | 1;
+
+export type PenKey = `${AnimalId}:${PenIndex}`;
+
+export type ProductId = 'egg' | 'wool' | 'cheese' | 'milk' | 'feather' | 'truffle';
 
 export type ItemId = CropId | ProductId;
 
 export type UpgradeId =
+  | 'field_size'
   | 'watering_can'
   | 'soil_quality'
   | 'auto_rain'
@@ -73,6 +78,7 @@ export interface AnimalDefinition {
   productName: string;
   cost: number;
   extraBaseCost: number;
+  secondPenCost: number;
   feedCost: number;
   produceSeconds: number;
   productSellPrice: number;
@@ -104,6 +110,7 @@ export interface FarmPlotState {
 export interface AnimalPenState {
   instanceId: string;
   animalId: AnimalId;
+  penIndex: PenIndex;
   progressMs: number;
   durationMs: number;
   fed: boolean;
@@ -121,6 +128,7 @@ export interface FloatingFeedback {
   id: string;
   plotId?: number;
   penId?: string;
+  penIndex?: PenIndex;
   text: string;
   tone: 'gold' | 'green' | 'water' | 'neutral';
   createdAt: number;
@@ -150,6 +158,7 @@ export interface FarmSaveState {
   inventory: Record<ItemId, number>;
   plots: FarmPlotState[];
   animals: AnimalPenState[];
+  unlockedPens: PenKey[];
   decorations: PlacedDecoration[];
   upgrades: Record<UpgradeId, number>;
   orders: MarketOrder[];

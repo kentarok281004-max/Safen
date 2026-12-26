@@ -1393,121 +1393,174 @@ export function buildAnimalMesh(
       break;
     }
 
-    case 'bee': {
-      const woodMat = toonMat(tex, { color: 0x9c6639 });
-      const darkWood = toonMat(tex, { color: 0x6b4120 });
-      const strawMat = toonMat(tex, { color: 0xf2c144 });
-      const strawShade = toonMat(tex, { color: 0xdba328 });
-      const honeyMat = toonMat(tex, { color: 0xffa619 });
-      const stripeMat = toonMat(tex, { color: 0x2b1e12 });
-      const beeYellow = toonMat(tex, { color: 0xffd93d });
-      const wingMat = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.78,
-        side: THREE.DoubleSide,
-      });
+    case 'peacock': {
+      const tealMat = toonMat(tex, { color: 0x168ea8 });
+      const navyMat = toonMat(tex, { color: 0x0e5e7d });
+      const emeraldMat = toonMat(tex, { color: 0x24a168 });
+      const goldMat = toonMat(tex, { color: 0xf7c948 });
+      const sapphireMat = toonMat(tex, { color: 0x1f6feb });
+      const beakMat = toonMat(tex, { color: 0xf0ad4e });
+      const legMat = toonMat(tex, { color: 0x9c7b58 });
+      const eyeMat = toonMat(tex, { color: 0x1c1714 });
 
-      // Cozy carved wooden bench stand
-      const top = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.12, 1.15), woodMat);
-      top.position.y = 0.42;
-      group.add(top);
-      [
-        [-0.48, -0.42],
-        [0.48, -0.42],
-        [-0.48, 0.42],
-        [0.48, 0.42],
-      ].forEach(([lx, lz]) => {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.12), darkWood);
-        leg.position.set(lx, 0.21, lz);
+      // Slender legs
+      [-0.12, 0.12].forEach((lx) => {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.42, 8), legMat);
+        leg.position.set(lx, 0.21, 0);
         group.add(leg);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.03, 0.15), legMat);
+        foot.position.set(lx, 0.02, 0.04);
+        group.add(foot);
       });
 
-      // Authentic layered golden straw skep hive!
-      const rings: [number, number, number][] = [
-        [0.44, 0.1, 0.56],
-        [0.46, 0.1, 0.7],
-        [0.44, 0.1, 0.84],
-        [0.39, 0.1, 0.98],
-        [0.32, 0.095, 1.12],
-        [0.22, 0.09, 1.24],
-        [0.12, 0.075, 1.35],
-      ];
-      rings.forEach(([r, tube, ry], idx) => {
-        const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(r, tube, 10, 22),
-          idx % 2 === 0 ? strawMat : strawShade
-        );
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = ry;
-        group.add(ring);
+      // Plump turquoise body
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), tealMat);
+      body.scale.set(0.85, 0.92, 1.25);
+      body.position.set(0, 0.56, 0.02);
+      group.add(body);
+
+      // Folded wings
+      [-0.22, 0.22].forEach((wx) => {
+        const wing = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), navyMat);
+        wing.scale.set(0.42, 0.72, 1.2);
+        wing.position.set(wx, 0.56, -0.02);
+        group.add(wing);
       });
 
-      // Tied straw top finial
-      const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.08, 0.18, 10), strawShade);
-      finial.position.y = 1.46;
-      group.add(finial);
+      // Graceful upright neck & head
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.44, 10), tealMat);
+      neck.position.set(0, 0.86, 0.24);
+      neck.rotation.x = -0.18;
+      group.add(neck);
 
-      // Arched dark doorway with dripping honey rim!
-      const doorFrame = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.18, 0.22, 12),
-        darkWood
-      );
-      doorFrame.rotation.x = Math.PI / 2;
-      doorFrame.position.set(0, 0.66, 0.42);
-      group.add(doorFrame);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 12, 10), tealMat);
+      head.position.set(0, 1.09, 0.29);
+      group.add(head);
 
-      const doorway = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.13, 0.13, 0.24, 12),
-        stripeMat
-      );
-      doorway.rotation.x = Math.PI / 2;
-      doorway.position.set(0, 0.64, 0.44);
-      doorway.userData.noOutline = true;
-      group.add(doorway);
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.14, 6), beakMat);
+      beak.rotation.x = Math.PI / 2;
+      beak.position.set(0, 1.06, 0.44);
+      group.add(beak);
 
-      const honeyPool = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), honeyMat);
-      honeyPool.scale.set(1.3, 0.35, 1.15);
-      honeyPool.position.set(0, 0.5, 0.52);
-      honeyPool.userData.noOutline = true;
-      group.add(honeyPool);
+      [-0.085, 0.085].forEach((ex) => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), eyeMat);
+        eye.position.set(ex, 1.11, 0.37);
+        eye.userData.noOutline = true;
+        group.add(eye);
+      });
 
-      // 4 adorable detailed striped bees with fluttering translucent wings!
-      const beeGroup = new THREE.Group();
-      beeGroup.name = 'orbitingBees';
-      for (let i = 0; i < 4; i++) {
-        const ang = (i / 4) * Math.PI * 2;
-        const bee = new THREE.Group();
-        bee.position.set(Math.cos(ang) * 0.88, 1.0 + (i % 2) * 0.26, Math.sin(ang) * 0.88);
-        bee.rotation.y = -ang;
+      // Golden royal crest crown (3 dainty plumes)
+      [-0.06, 0, 0.06].forEach((cx, i) => {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.14, 6), goldMat);
+        stem.position.set(cx, 1.24, 0.27);
+        stem.rotation.z = -cx * 4;
+        stem.userData.noOutline = true;
+        group.add(stem);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), i === 1 ? sapphireMat : goldMat);
+        tip.position.set(cx * 1.45, 1.31, 0.27);
+        tip.userData.noOutline = true;
+        group.add(tip);
+      });
 
-        const bBody = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), beeYellow);
-        bBody.scale.set(0.95, 0.9, 1.32);
-        bee.add(bBody);
+      // Gorgeous fanned emerald-turquoise tail with golden & sapphire eye-spots!
+      const fanGroup = new THREE.Group();
+      fanGroup.name = 'peacockFan';
+      fanGroup.position.set(0, 0.68, -0.28);
+      for (let i = -3; i <= 3; i++) {
+        const ang = i * 0.34;
+        const plume = new THREE.Group();
+        plume.rotation.z = ang;
+        const blade = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), i % 2 === 0 ? emeraldMat : tealMat);
+        blade.scale.set(0.75, 2.4, 0.18);
+        blade.position.set(0, 0.44, -Math.abs(i) * 0.015);
+        plume.add(blade);
 
-        const stripe1 = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.025, 6, 12), stripeMat);
-        stripe1.position.z = 0.01;
-        stripe1.userData.noOutline = true;
-        bee.add(stripe1);
+        const goldRing = new THREE.Mesh(new THREE.CircleGeometry(0.095, 10), goldMat);
+        goldRing.position.set(0, 0.72, 0.032 - Math.abs(i) * 0.015);
+        goldRing.userData.noOutline = true;
+        plume.add(goldRing);
 
-        const stripe2 = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 6, 12), stripeMat);
-        stripe2.position.z = -0.07;
-        stripe2.userData.noOutline = true;
-        bee.add(stripe2);
+        const eyeDot = new THREE.Mesh(new THREE.CircleGeometry(0.052, 8), sapphireMat);
+        eyeDot.position.set(0, 0.72, 0.042 - Math.abs(i) * 0.015);
+        eyeDot.userData.noOutline = true;
+        plume.add(eyeDot);
 
-        [-0.08, 0.08].forEach((wx) => {
-          const wing = new THREE.Mesh(new THREE.CircleGeometry(0.09, 10), wingMat);
-          wing.scale.set(1.25, 0.8, 1);
-          wing.position.set(wx, 0.1, -0.02);
-          wing.rotation.x = Math.PI / 2;
-          wing.rotation.z = wx > 0 ? 0.45 : -0.45;
-          wing.userData.noOutline = true;
-          bee.add(wing);
-        });
-
-        beeGroup.add(bee);
+        fanGroup.add(plume);
       }
-      group.add(beeGroup);
+      group.add(fanGroup);
+      break;
+    }
+
+    case 'pig': {
+      const pinkMat = toonMat(tex, { color: 0xffa8b8 });
+      const softPink = toonMat(tex, { color: 0xffccd6 });
+      const snoutMat = toonMat(tex, { color: 0xf27d93 });
+      const hoofMat = toonMat(tex, { color: 0x6e4743 });
+      const eyeMat = toonMat(tex, { color: 0x261a18 });
+
+      // Chubby round rosy body
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), pinkMat);
+      body.scale.set(0.95, 0.86, 1.24);
+      body.position.set(0, 0.48, 0);
+      group.add(body);
+
+      // Cute plump head
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), pinkMat);
+      head.scale.set(1.06, 0.96, 1.0);
+      head.position.set(0, 0.62, 0.48);
+      group.add(head);
+
+      // Signature snout disc + nostrils
+      const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.145, 0.13, 12), snoutMat);
+      snout.rotation.x = Math.PI / 2;
+      snout.scale.set(1.18, 1, 0.92);
+      snout.position.set(0, 0.56, 0.74);
+      group.add(snout);
+
+      [-0.048, 0.048].forEach((nx) => {
+        const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), hoofMat);
+        nostril.position.set(nx, 0.56, 0.805);
+        nostril.userData.noOutline = true;
+        group.add(nostril);
+      });
+
+      // Floppy cute ears
+      [-0.22, 0.22].forEach((ex) => {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.2, 6), softPink);
+        ear.position.set(ex, 0.82, 0.49);
+        ear.rotation.z = ex > 0 ? -0.65 : 0.65;
+        ear.rotation.x = 0.55;
+        group.add(ear);
+      });
+
+      // Happy eyes
+      [-0.12, 0.12].forEach((ex) => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), eyeMat);
+        eye.position.set(ex, 0.69, 0.71);
+        eye.userData.noOutline = true;
+        group.add(eye);
+      });
+
+      // Adorable curly tail
+      const tail = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.026, 6, 12), snoutMat);
+      tail.position.set(0, 0.56, -0.52);
+      tail.rotation.y = Math.PI / 3;
+      group.add(tail);
+
+      // Four sturdy stubby legs with hooves
+      [
+        [-0.2, 0.28],
+        [0.2, 0.28],
+        [-0.2, -0.26],
+        [0.2, -0.26],
+      ].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.068, 0.26, 8), pinkMat);
+        leg.position.set(lx, 0.17, lz);
+        group.add(leg);
+        const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.075, 0.07, 8), hoofMat);
+        hoof.position.set(lx, 0.035, lz);
+        group.add(hoof);
+      });
       break;
     }
   }
@@ -1616,38 +1669,40 @@ export function buildPenShelter(
     strawBed.position.set(-0.98, 0.06, 0.42);
     strawBed.userData.noOutline = true;
     group.add(strawBed);
-  } else if (kind === 'bee') {
-    // Meadow flower ring around the apiary base
-    const pad = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.5, 1.6, 0.1, 16),
-      toonMat(tex, { color: 0xa2d665 })
-    );
-    pad.position.y = 0.05;
-    group.add(pad);
-    const flowerCols = [0xff7296, 0xffdf4f, 0xffffff, 0x8cb8ff];
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const fl = new THREE.Mesh(
-        new THREE.SphereGeometry(0.15, 8, 8),
-        toonMat(tex, { color: flowerCols[i % flowerCols.length] })
-      );
-      fl.position.set(Math.cos(a) * 1.18, 0.2, Math.sin(a) * 1.18);
-      group.add(fl);
-      const center = new THREE.Mesh(
-        new THREE.SphereGeometry(0.065, 6, 6),
-        toonMat(tex, { color: 0xffd038 })
-      );
-      center.position.set(Math.cos(a) * 1.18, 0.28, Math.sin(a) * 1.18);
-      center.userData.noOutline = true;
-      group.add(center);
-    }
+  } else if (kind === 'peacock') {
+    const tealPost = toonMat(tex, { color: 0x1e889b });
+    const goldTrim = toonMat(tex, { color: 0xf7cf4a });
+    const canopyMat = toonMat(tex, { color: 0x1ca382 });
+    const postCoords: [number, number][] = [
+      [-0.72, -0.52],
+      [0.72, -0.52],
+      [-0.72, 0.52],
+      [0.72, 0.52],
+    ];
+    postCoords.forEach(([px, pz]) => {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 1.32, 8), tealPost);
+      p.position.set(px, 0.66, pz);
+      group.add(p);
+    });
+    const perch = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.55, 8), woodMat);
+    perch.rotation.z = Math.PI / 2;
+    perch.position.set(0, 0.45, 0);
+    group.add(perch);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.3, 0.65, 6), canopyMat);
+    roof.position.y = 1.62;
+    group.add(roof);
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), goldTrim);
+    finial.position.y = 1.98;
+    group.add(finial);
   } else {
     const shedColor =
       kind === 'sheep'
         ? 0xfff5e0
         : kind === 'goat'
           ? 0xd6b07c
-          : 0xb87646;
+          : kind === 'pig'
+            ? 0xe08f88
+            : 0xb87646;
     const wallMat = toonMat(tex, { color: shedColor });
     const postCoords: [number, number][] = [
       [-0.82, -0.58],

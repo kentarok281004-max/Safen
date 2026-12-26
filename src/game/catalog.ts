@@ -4,6 +4,7 @@ import {
   CropDefinition,
   CropId,
   DecorationDefinition,
+  FarmPlotState,
   FarmSaveState,
   ItemId,
   MarketOrder,
@@ -22,7 +23,8 @@ export const FARM_ASSETS = {
   sheep: '/src/assets/images/farm_sheep_icon_1798302840331.jpg',
   goat: '/src/assets/images/farm_goat_icon_1798302841475.jpg',
   cow: '/src/assets/images/farm_cow_icon_1798301104159.jpg',
-  bee: '/src/assets/images/farm_bee_icon_1798302840392.jpg',
+  peacock: '/src/assets/images/farm_peacock_icon_1798306433327.jpg',
+  pig: '/src/assets/images/farm_pig_icon_1798306433051.jpg',
 } as const;
 
 export const CROPS: CropDefinition[] = [
@@ -106,7 +108,8 @@ export const ANIMALS: AnimalDefinition[] = [
     productId: 'egg',
     productName: 'هێلکە',
     cost: 120,
-    extraBaseCost: 500,
+    extraBaseCost: 220,
+    secondPenCost: 340,
     feedCost: 14,
     produceSeconds: 18,
     productSellPrice: 52,
@@ -121,7 +124,8 @@ export const ANIMALS: AnimalDefinition[] = [
     productId: 'wool',
     productName: 'خوری',
     cost: 260,
-    extraBaseCost: 500,
+    extraBaseCost: 320,
+    secondPenCost: 520,
     feedCost: 22,
     produceSeconds: 26,
     productSellPrice: 105,
@@ -136,7 +140,8 @@ export const ANIMALS: AnimalDefinition[] = [
     productId: 'cheese',
     productName: 'پەنیر',
     cost: 340,
-    extraBaseCost: 600,
+    extraBaseCost: 420,
+    secondPenCost: 680,
     feedCost: 26,
     produceSeconds: 28,
     productSellPrice: 132,
@@ -151,7 +156,8 @@ export const ANIMALS: AnimalDefinition[] = [
     productId: 'milk',
     productName: 'شیر',
     cost: 440,
-    extraBaseCost: 750,
+    extraBaseCost: 550,
+    secondPenCost: 880,
     feedCost: 32,
     produceSeconds: 32,
     productSellPrice: 168,
@@ -160,19 +166,36 @@ export const ANIMALS: AnimalDefinition[] = [
     imageUrl: FARM_ASSETS.cow,
   },
   {
-    id: 'bee',
-    name: 'هەنگ',
-    penName: 'شانەی هەنگ',
-    productId: 'honey',
-    productName: 'هەنگوین',
-    cost: 640,
-    extraBaseCost: 900,
+    id: 'peacock',
+    name: 'تاوس',
+    penName: 'قەفەزی تاوس',
+    productId: 'feather',
+    productName: 'پەڕی تاوس',
+    cost: 560,
+    extraBaseCost: 680,
+    secondPenCost: 1120,
     feedCost: 36,
-    produceSeconds: 38,
-    productSellPrice: 255,
-    xp: 48,
+    produceSeconds: 34,
+    productSellPrice: 225,
+    xp: 44,
     unlockLevel: 3,
-    imageUrl: FARM_ASSETS.bee,
+    imageUrl: FARM_ASSETS.peacock,
+  },
+  {
+    id: 'pig',
+    name: 'بەراز',
+    penName: 'قەفەزی بەراز',
+    productId: 'truffle',
+    productName: 'تڕۆفڵ',
+    cost: 640,
+    extraBaseCost: 780,
+    secondPenCost: 1320,
+    feedCost: 40,
+    produceSeconds: 38,
+    productSellPrice: 265,
+    xp: 50,
+    unlockLevel: 3,
+    imageUrl: FARM_ASSETS.pig,
   },
 ];
 
@@ -180,10 +203,25 @@ export const ANIMAL_MAP: Record<AnimalId, AnimalDefinition> = Object.fromEntries
   ANIMALS.map((a) => [a.id, a])
 ) as Record<AnimalId, AnimalDefinition>;
 
+/** Maximum animals allowed inside EACH individual pen based on player level.
+ * Level 1 = 2 animals per pen, +1 animal capacity with every level up! */
+export function getPenMaxCapacity(playerLevel: number): number {
+  return 2 + Math.max(0, Math.floor(playerLevel || 1) - 1);
+}
+
+export function makePenKey(animalId: AnimalId, penIndex: 0 | 1): `${AnimalId}:${0 | 1}` {
+  return `${animalId}:${penIndex}`;
+}
+
+export function getPenUnlockCost(animalId: AnimalId, penIndex: 0 | 1): number {
+  const def = ANIMAL_MAP[animalId];
+  return penIndex === 0 ? def.cost : def.secondPenCost;
+}
+
 export function getAnimalBuyCost(animalId: AnimalId, ownedCount: number): number {
   const def = ANIMAL_MAP[animalId];
   if (ownedCount === 0) return def.cost;
-  return def.extraBaseCost + (ownedCount - 1) * 350;
+  return def.extraBaseCost + (ownedCount - 1) * 180;
 }
 
 export function getPenFeedCost(animalId: AnimalId, ownedCount: number): number {
@@ -212,7 +250,8 @@ export const PRODUCT_META: Record<ProductId, { name: string; sellPrice: number }
   wool: { name: 'خوری', sellPrice: 105 },
   cheese: { name: 'پەنیر', sellPrice: 132 },
   milk: { name: 'شیر', sellPrice: 168 },
-  honey: { name: 'هەنگوین', sellPrice: 255 },
+  feather: { name: 'پەڕی تاوس', sellPrice: 225 },
+  truffle: { name: 'تڕۆفڵ', sellPrice: 265 },
 };
 
 export const ITEM_NAMES: Record<ItemId, string> = {
@@ -226,7 +265,8 @@ export const ITEM_NAMES: Record<ItemId, string> = {
   wool: 'خوری',
   cheese: 'پەنیر',
   milk: 'شیر',
-  honey: 'هەنگوین',
+  feather: 'پەڕی تاوس',
+  truffle: 'تڕۆفڵ',
 };
 
 export const ALL_ITEM_IDS: ItemId[] = [
@@ -240,17 +280,21 @@ export const ALL_ITEM_IDS: ItemId[] = [
   'wool',
   'cheese',
   'milk',
-  'honey',
+  'feather',
+  'truffle',
 ];
 
 export const UPGRADES: UpgradeDefinition[] = [
   {
-    id: 'watering_can',
-    name: 'ئاودانی خێرا',
-    description: 'خێرایی گەشەی بەرهەمە ئاودراوەکان زیاتر دەکات',
-    maxLevel: 3,
-    costs: [120, 280, 560],
-    effectLabel: (lvl) => `+${lvl * 25}% خێرایی`,
+    id: 'field_size',
+    name: 'گەورەکردنی کێڵگە',
+    description: 'ڕووبەری کێڵگەکەت بە شێوەی مەزرەعە سەعیدە گەورەتر دەکات (٨×٨ ← ٩×٩ ← ١٠×١٠ ← ١١×١١ ← ١٢×١٢)',
+    maxLevel: 4,
+    costs: [1500, 3500, 6500, 10000],
+    effectLabel: (lvl) => {
+      const n = 8 + lvl;
+      return `${n}×${n} (${n * n} خانە)`;
+    },
   },
   {
     id: 'soil_quality',
@@ -268,22 +312,38 @@ export const UPGRADES: UpgradeDefinition[] = [
     costs: [150, 340, 650, 1100],
     effectLabel: (lvl) => `+${lvl * 15}% نرخی فرۆشتن`,
   },
-  {
-    id: 'auto_rain',
-    name: 'ئاودانی خۆکار',
-    description: 'زەوییە وشکەکان بە شێوەی خۆکار ئاو دەدات',
-    maxLevel: 2,
-    costs: [420, 920],
-    effectLabel: (lvl) => (lvl === 1 ? 'هەر ١٢ چرکە' : 'هەر ٦ چرکە'),
-  },
 ];
 
-export const PLOT_UNLOCK_COSTS = [
-  0, 0, 0, 0,
-  0, 0, 0, 0,
-  60, 95, 140, 200,
-  280, 380, 520, 700,
-];
+export const BASE_FIELD_SIZE = 8;
+export const MAX_FIELD_SIZE = 12;
+
+export function getFieldGridSize(fieldSizeUpgradeLevel: number): number {
+  const lvl = Math.max(0, Math.min(4, Math.floor(fieldSizeUpgradeLevel || 0)));
+  return BASE_FIELD_SIZE + lvl;
+}
+
+export function createPlotsForGrid(gridSize: number): FarmPlotState[] {
+  const total = gridSize * gridSize;
+  const plots: FarmPlotState[] = [];
+  for (let id = 0; id < total; id++) {
+    plots.push({
+      id,
+      unlocked: true,
+      unlockCost: 0,
+      cropId: null,
+      progressMs: 0,
+      durationMs: 0,
+      watered: false,
+      waterBonusMs: 0,
+    });
+  }
+  return plots;
+}
+
+export const PLOT_UNLOCK_COSTS = Array.from(
+  { length: BASE_FIELD_SIZE * BASE_FIELD_SIZE },
+  () => 0
+);
 
 export const DAY_DURATION_MS = 120_000;
 
@@ -379,7 +439,8 @@ export function createInitialInventory(): Record<ItemId, number> {
     wool: 0,
     cheese: 0,
     milk: 0,
-    honey: 0,
+    feather: 0,
+    truffle: 0,
   };
 }
 
@@ -439,56 +500,49 @@ export const DECORATION_MAP = Object.fromEntries(
 ) as Record<DecorationDefinition['id'], DecorationDefinition>;
 
 export const INITIAL_DECORATIONS: PlacedDecoration[] = [
-  { id: 'dec_well_1', kind: 'well', x: -0.6, z: 6.4, rotationY: 0.4 },
-  { id: 'dec_hay_1', kind: 'hay_bale', x: -8.6, z: -2.6, rotationY: 0.25 },
-  { id: 'dec_hay_2', kind: 'hay_bale', x: -7.5, z: -3.2, rotationY: -0.4 },
-  { id: 'dec_wind_1', kind: 'windmill', x: -12.2, z: -7.2, rotationY: 0.5 },
-  { id: 'dec_lantern_1', kind: 'lantern', x: -2.6, z: 5.4, rotationY: 0 },
-  { id: 'dec_lantern_2', kind: 'lantern', x: 5.5, z: -2.2, rotationY: 0 },
-  { id: 'dec_apple_1', kind: 'apple_tree', x: -11.5, z: 4.5, rotationY: 0.8 },
-  { id: 'dec_apple_2', kind: 'apple_tree', x: 14.8, z: -7.0, rotationY: 1.9 },
-  { id: 'dec_flower_1', kind: 'flower_patch', x: -5.4, z: 7.2, rotationY: 0.3 },
+  { id: 'dec_well_1', kind: 'well', x: 0.7, z: 6.4, rotationY: 0.4 },
+  { id: 'dec_hay_1', kind: 'hay_bale', x: -6.2, z: -7.6, rotationY: 0.25 },
+  { id: 'dec_hay_2', kind: 'hay_bale', x: -5.1, z: -8.0, rotationY: -0.4 },
+  { id: 'dec_wind_1', kind: 'windmill', x: -12.6, z: -7.2, rotationY: 0.5 },
+  { id: 'dec_lantern_1', kind: 'lantern', x: 0.6, z: 4.8, rotationY: 0 },
+  { id: 'dec_lantern_2', kind: 'lantern', x: 1.8, z: 1.65, rotationY: 0 },
+  { id: 'dec_apple_1', kind: 'apple_tree', x: -15.8, z: 5.4, rotationY: 0.8 },
+  { id: 'dec_apple_2', kind: 'apple_tree', x: 22.8, z: -4.8, rotationY: 1.9 },
+  { id: 'dec_flower_1', kind: 'flower_patch', x: -2.2, z: 10.6, rotationY: 0.3 },
   { id: 'dec_flower_2', kind: 'flower_patch', x: 1.1, z: 8.2, rotationY: 1.1 },
 ];
 
 export function createInitialSaveState(): FarmSaveState {
-  const plots = PLOT_UNLOCK_COSTS.map((unlockCost, id) => {
-    const unlocked = id < 8;
-    if (id === 0 || id === 1) {
-      return {
-        id,
-        unlocked,
-        unlockCost,
-        cropId: 'wheat' as CropId,
-        progressMs: 8000,
-        durationMs: 8000,
-        watered: true,
-        waterBonusMs: 0,
-      };
-    }
-    if (id === 2) {
-      return {
-        id,
-        unlocked,
-        unlockCost,
-        cropId: 'tomato' as CropId,
-        progressMs: 9000,
-        durationMs: 14000,
-        watered: false,
-        waterBonusMs: 0,
-      };
-    }
-    return {
-      id,
-      unlocked,
-      unlockCost,
-      cropId: null,
-      progressMs: 0,
-      durationMs: 0,
-      watered: false,
-      waterBonusMs: 0,
-    };
-  });
+  const plots = createPlotsForGrid(BASE_FIELD_SIZE);
+  // Seed a lively starter corner on the 8×8 Happy Farm grid
+  plots[0] = {
+    ...plots[0],
+    cropId: 'wheat',
+    progressMs: 8000,
+    durationMs: 8000,
+    watered: true,
+  };
+  plots[1] = {
+    ...plots[1],
+    cropId: 'wheat',
+    progressMs: 8000,
+    durationMs: 8000,
+    watered: true,
+  };
+  plots[8] = {
+    ...plots[8],
+    cropId: 'tomato',
+    progressMs: 9000,
+    durationMs: 14000,
+    watered: false,
+  };
+  plots[9] = {
+    ...plots[9],
+    cropId: 'cucumber',
+    progressMs: 6500,
+    durationMs: 12000,
+    watered: true,
+  };
 
   const o1 = generateOrder(1);
   const o2 = generateOrder(1, [o1.id]);
@@ -511,6 +565,7 @@ export function createInitialSaveState(): FarmSaveState {
       {
         instanceId: 'starter_hen',
         animalId: 'chicken',
+        penIndex: 0,
         progressMs: 0,
         durationMs: ANIMAL_MAP.chicken.produceSeconds * 1000,
         fed: false,
@@ -518,13 +573,16 @@ export function createInitialSaveState(): FarmSaveState {
       {
         instanceId: 'starter_sheep',
         animalId: 'sheep',
+        penIndex: 0,
         progressMs: 0,
         durationMs: ANIMAL_MAP.sheep.produceSeconds * 1000,
         fed: false,
       },
     ],
+    unlockedPens: ['chicken:0', 'sheep:0'],
     decorations: INITIAL_DECORATIONS.map((d) => ({ ...d })),
     upgrades: {
+      field_size: 0,
       watering_can: 0,
       soil_quality: 0,
       auto_rain: 0,

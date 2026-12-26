@@ -239,14 +239,29 @@ export function ItemIcon({
           <path d="M25 31 L25 49" stroke="#E8F1FA" strokeWidth="3" strokeLinecap="round" />
         </svg>
       );
-    case 'honey':
+    case 'feather':
       return (
         <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-          <ellipse cx="32" cy="55" rx="16" ry="4.5" fill="#3B2312" opacity="0.24" />
-          <path d="M21 20 L43 20 C48 25 50 33 49 44 C48 51 43 54 32 54 C21 54 16 51 15 44 C14 33 16 25 21 20 Z" fill="#EB9C1E" stroke="#8C5407" strokeWidth="2.5" />
-          <path d="M18 16 C18 12 22 10 32 10 C42 10 46 12 46 16 L46 21 L18 21 Z" fill="#F2E4C9" stroke="#8C6E42" strokeWidth="2.2" />
-          <path d="M22 21 L22 29 C22 31 26 31 26 28 L26 21" fill="#F5B83D" />
-          <ellipse cx="32" cy="39" rx="10" ry="7" fill="#FFF3D6" opacity="0.88" />
+          <ellipse cx="32" cy="55" rx="16" ry="4" fill="#1C3328" opacity="0.22" />
+          <path d="M18 54 C24 38 34 24 44 10" stroke="#1E7B6E" strokeWidth="3" strokeLinecap="round" fill="none" />
+          <path d="M44 10 C54 16 54 32 42 40 C32 46 24 42 26 30 C28 18 36 10 44 10 Z" fill="#1FA386" stroke="#0E5247" strokeWidth="2.4" />
+          <ellipse cx="40" cy="24" rx="9" ry="11" transform="rotate(24 40 24)" fill="#F7C948" stroke="#9C6A08" strokeWidth="1.6" />
+          <ellipse cx="40" cy="23" rx="5.5" ry="7" transform="rotate(24 40 23)" fill="#1660B8" />
+          <circle cx="40" cy="22" r="2.6" fill="#0B1F4D" />
+          <circle cx="38.5" cy="20" r="1" fill="#FFFFFF" />
+        </svg>
+      );
+    case 'truffle':
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+          <ellipse cx="32" cy="55" rx="18" ry="4.5" fill="#3B2312" opacity="0.25" />
+          <path d="M16 40 C13 24 22 14 34 15 C46 16 52 26 49 40 C46 50 22 52 16 40 Z" fill="#7D4C32" stroke="#402212" strokeWidth="2.5" />
+          <circle cx="26" cy="26" r="3" fill="#B57B52" />
+          <circle cx="38" cy="24" r="3.5" fill="#C99164" />
+          <circle cx="31" cy="36" r="3" fill="#A66B43" />
+          <circle cx="42" cy="36" r="2.4" fill="#B57B52" />
+          <circle cx="23" cy="36" r="2.2" fill="#99613B" />
+          <path d="M22 21 C26 17 34 16 39 19" stroke="#E0B084" strokeWidth="2.2" strokeLinecap="round" fill="none" opacity="0.7" />
         </svg>
       );
   }
@@ -325,35 +340,34 @@ export function AnimalIllustrationSvg({
     );
   }
 
+  if (animalId === 'peacock') {
+    return (
+      <svg viewBox="0 0 200 200" className={className} aria-hidden="true">
+        <rect width="200" height="200" fill="#DDF3EE" />
+        <ellipse cx="100" cy="160" rx="68" ry="16" fill="#89AE63" />
+        <ellipse cx="100" cy="96" rx="64" ry="52" fill="#24A168" stroke="#0E5247" strokeWidth="4" />
+        <circle cx="100" cy="122" r="24" fill="#168EA8" stroke="#0E5247" strokeWidth="3.5" />
+        <rect x="92" y="72" width="16" height="44" rx="8" fill="#168EA8" />
+        <circle cx="100" cy="68" r="14" fill="#168EA8" />
+        <circle cx="72" cy="84" r="10" fill="#F7C948" />
+        <circle cx="128" cy="84" r="10" fill="#F7C948" />
+        <circle cx="72" cy="84" r="5" fill="#1F6FEB" />
+        <circle cx="128" cy="84" r="5" fill="#1F6FEB" />
+      </svg>
+    );
+  }
+
   return (
     <svg viewBox="0 0 200 200" className={className} aria-hidden="true">
-      <defs>
-        <linearGradient id="beeSky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#FDF3D4" />
-          <stop offset="100%" stopColor="#C9E09C" />
-        </linearGradient>
-      </defs>
-      <rect width="200" height="200" fill="url(#beeSky)" />
-      <ellipse cx="100" cy="160" rx="64" ry="16" fill="#92B362" />
-      <rect x="64" y="138" width="72" height="10" rx="3" fill="#7D522D" stroke="#4D3017" strokeWidth="2.5" />
-      <rect x="74" y="146" width="8" height="18" fill="#6B4423" />
-      <rect x="118" y="146" width="8" height="18" fill="#6B4423" />
-      <path d="M68 138 C64 100 72 62 100 54 C128 62 136 100 132 138 Z" fill="#E5A935" stroke="#7A4F0B" strokeWidth="3.5" />
-      <path d="M66 122 Q100 129 134 122" stroke="#9C6912" strokeWidth="3.5" fill="none" />
-      <path d="M68 104 Q100 111 132 104" stroke="#9C6912" strokeWidth="3.5" fill="none" />
-      <path d="M73 86 Q100 93 127 86" stroke="#9C6912" strokeWidth="3.5" fill="none" />
-      <path d="M81 70 Q100 76 119 70" stroke="#9C6912" strokeWidth="3.2" fill="none" />
-      <ellipse cx="100" cy="116" rx="11" ry="13" fill="#4A2E0B" />
-      {/* Little flying bee */}
-      <g transform="translate(142 62) rotate(-14)">
-        <ellipse cx="-2" cy="-7" rx="6" ry="4" fill="#FFFFFF" opacity="0.88" stroke="#8596A6" strokeWidth="1.5" />
-        <ellipse cx="4" cy="-6" rx="5" ry="3.5" fill="#FFFFFF" opacity="0.88" stroke="#8596A6" strokeWidth="1.5" />
-        <ellipse cx="0" cy="0" rx="10" ry="6.5" fill="#F2BE2C" stroke="#4D3507" strokeWidth="2" />
-        <path d="M-4 -5.5 L-4 5.5 M2 -6 L2 6" stroke="#2D241E" strokeWidth="2.8" />
-      </g>
-      <circle cx="48" cy="148" r="5" fill="#E8665A" />
-      <circle cx="48" cy="148" r="2" fill="#FFE075" />
-      <circle cx="155" cy="150" r="4.5" fill="#F5A63B" />
+      <rect width="200" height="200" fill="#FCEBF0" />
+      <ellipse cx="100" cy="160" rx="68" ry="16" fill="#89AE63" />
+      <ellipse cx="102" cy="116" rx="46" ry="30" fill="#FFA8B8" stroke="#8C4856" strokeWidth="3.5" />
+      <circle cx="74" cy="98" r="26" fill="#FFA8B8" stroke="#8C4856" strokeWidth="3.5" />
+      <ellipse cx="64" cy="104" rx="14" ry="10" fill="#F27D93" stroke="#8C4856" strokeWidth="2.5" />
+      <circle cx="59" cy="104" r="2.6" fill="#592832" />
+      <circle cx="69" cy="104" r="2.6" fill="#592832" />
+      <circle cx="66" cy="90" r="3.2" fill="#261A18" />
+      <circle cx="84" cy="90" r="3.2" fill="#261A18" />
     </svg>
   );
 }

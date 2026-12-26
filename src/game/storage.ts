@@ -1,5 +1,20 @@
-import { createInitialSaveState } from './catalog';
-import { FarmSaveState } from './types';
+import {
+  ANIMAL_MAP,
+  createInitialSaveState,
+  createPlotsForGrid,
+  getFieldGridSize,
+  INITIAL_DECORATIONS,
+  makePenKey,
+} from './catalog';
+import {
+  AnimalId,
+  AnimalPenState,
+  FarmPlotState,
+  FarmSaveState,
+  PenIndex,
+  PenKey,
+  PlacedDecoration,
+} from './types';
 
 const STORAGE_KEY = 'kelgey_bahar_save_v1';
 
@@ -20,31 +35,128 @@ export function loadFarmState(): FarmSaveState {
       return createInitialSaveState();
     }
     const base = createInitialSaveState();
+    const mergedUpgrades = {
+      ...base.upgrades,
+      ...(parsed.upgrades ?? {}),
+    };
+    const gridSize = getFieldGridSize(mergedUpgrades.field_size ?? 0);
+    const expectedCount = gridSize * gridSize;
+
+    let plots: FarmPlotState[];
+    if (parsed.plots.length === expectedCount) {
+      plots = parsed.plots.map((p, idx) => ({
+        ...p,
+        id: idx,
+        unlocked: true,
+        unlockCost: 0,
+      }));
+    } else {
+      plots = createPlotsForGrid(gridSize);
+      const oldSize = Math.round(Math.sqrt(parsed.plots.length)) || 4;
+      for (let i = 0; i < parsed.plots.length; i++) {
+        const old = parsed.plots[i];
+        if (!old || !old.cropId) continue;
+        const r = Math.floor(i / oldSize);
+        const c = i % oldSize;
+        if (r < gridSize && c < gridSize) {
+          const newIdx = r * gridSize + c;
+          plots[newIdx] = {
+            ...plots[newIdx],
+            cropId: old.cropId,
+            progressMs: old.progressMs,
+            durationMs: old.durationMs,
+            watered: old.watered,
+            waterBonusMs: old.waterBonusMs ?? 0,
+          };
+        }
+      }
+    }
+
+    // Relocate legacy starter decorations that would sit inside the crop field OR expanded animal yard
+    const relocatedById = new Map<string, PlacedDecoration>(
+      INITIAL_DECORATIONS.map((d) => [d.id, d])
+    );
+    const safeIds = new Set([
+      'dec_hay_1',
+      'dec_hay_2',
+      'dec_well_1',
+      'dec_lantern_1',
+      'dec_lantern_2',
+      'dec_apple_1',
+      'dec_apple_2',
+      'dec_flower_1',
+      'dec_wind_1',
+    ]);
+    const decorations = Array.isArray(parsed.decorations)
+      ? parsed.decorations.map((d) => {
+          if (safeIds.has(d.id) && relocatedById.has(d.id)) {
+            const target = relocatedById.get(d.id)!;
+            const inFieldZone =
+              d.x > -15.2 && d.x < 0.0 && d.z > -5.1 && d.z < 10.2;
+            const inOldYardOverlap =
+              (d.id === 'dec_lantern_2' && d.x > 2.0 && d.x < 20.0 && d.z > -3.0 && d.z < 11.0) ||
+              (d.id === 'dec_apple_2' && d.x < 19.0 && d.z < -3.0 && d.z > -9.0);
+            if (inFieldZone || inOldYardOverlap) {
+              return { ...target };
+            }
+          }
+          return d;
+        })
+      : base.decorations;
+
+    const validAnimals: AnimalPenState[] = Array.isArray(parsed.animals)
+      ? parsed.animals
+          .filter((a) => a && typeof a.animalId === 'string' && a.animalId in ANIMAL_MAP)
+          .map((a) => {
+            const penIndex: PenIndex = a.penIndex === 1 ? 1 : 0;
+            return {
+              ...a,
+              animalId: a.animalId as AnimalId,
+              penIndex,
+              fed: Boolean(a.fed),
+            };
+          })
+      : base.animals;
+
+    const unlockedSet = new Set<PenKey>();
+    if (Array.isArray(parsed.unlockedPens)) {
+      parsed.unlockedPens.forEach((pk) => {
+        if (typeof pk !== 'string') return;
+        const [aid, idxStr] = pk.split(':');
+        if (aid in ANIMAL_MAP && (idxStr === '0' || idxStr === '1')) {
+          unlockedSet.add(makePenKey(aid as AnimalId, idxStr === '1' ? 1 : 0));
+        }
+      });
+    }
+    validAnimals.forEach((a) => unlockedSet.add(makePenKey(a.animalId, a.penIndex)));
+    if (unlockedSet.size === 0) {
+      unlockedSet.add('chicken:0');
+    }
+
+    const mergedInv = {
+      ...base.inventory,
+      ...(parsed.inventory ?? {}),
+    };
+
+    const validOrders = Array.isArray(parsed.orders)
+      ? parsed.orders.filter(
+          (o) =>
+            o &&
+            o.items &&
+            Object.keys(o.items).every((k) => k in mergedInv)
+        )
+      : [];
+
     return {
       ...base,
       ...parsed,
-      inventory: {
-        ...base.inventory,
-        ...(parsed.inventory ?? {}),
-      },
-      upgrades: {
-        ...base.upgrades,
-        ...(parsed.upgrades ?? {}),
-      },
-      plots: parsed.plots.length === 16 ? parsed.plots : base.plots,
-      animals: Array.isArray(parsed.animals)
-        ? parsed.animals.map((a) => ({
-            ...a,
-            fed: Boolean(a.fed),
-          }))
-        : base.animals,
-      orders:
-        Array.isArray(parsed.orders) && parsed.orders.length > 0
-          ? parsed.orders
-          : base.orders,
-      decorations: Array.isArray(parsed.decorations)
-        ? parsed.decorations
-        : base.decorations,
+      inventory: mergedInv,
+      upgrades: mergedUpgrades,
+      plots,
+      animals: validAnimals,
+      unlockedPens: Array.from(unlockedSet),
+      orders: validOrders.length > 0 ? validOrders : base.orders,
+      decorations,
       weather: 'sunny',
       dayElapsedMs: 18_000,
     };

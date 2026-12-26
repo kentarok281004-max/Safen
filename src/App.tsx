@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Droplets,
   Home,
   Lock,
   RotateCcw,
@@ -23,6 +22,7 @@ import { TitleScreen } from './components/TitleScreen';
 import {
   ANIMAL_MAP,
   createInitialSaveState,
+  createPlotsForGrid,
   CROP_MAP,
   CROPS,
   DECORATION_MAP,
@@ -30,12 +30,15 @@ import {
   FARM_ASSETS,
   generateOrder,
   getAnimalBuyCost,
+  getFieldGridSize,
   getPenDurationMs,
   getPenFeedCost,
+  getPenMaxCapacity,
+  getPenUnlockCost,
   getPenYield,
   getSellPrice,
-  getWaterSpeedMultiplier,
   ITEM_NAMES,
+  makePenKey,
   UPGRADES,
   xpForNextLevel,
 } from './game/catalog';
@@ -56,6 +59,7 @@ import {
   GameScreen,
   ItemId,
   OpenModal,
+  PenIndex,
   ToolMode,
   UpgradeId,
   WorldPopup,
@@ -101,8 +105,9 @@ export default function App() {
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const autoWaterTimerRef = useRef<number>(0);
   const noticeTimerRef = useRef<number | null>(null);
+  const lastSwipeSoundRef = useRef<number>(0);
+  const lastSwipeErrorRef = useRef<number>(0);
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -205,44 +210,13 @@ export default function App() {
         const dayElapsedMs = 18_000;
         const day = prev.day;
 
-        const autoRainLvl = prev.upgrades.auto_rain;
-        let autoWaterTargetId: number | null = null;
-        if (autoRainLvl > 0) {
-          const intervalTarget = autoRainLvl === 1 ? 12_000 : 6_000;
-          autoWaterTimerRef.current += tickMs;
-          if (autoWaterTimerRef.current >= intervalTarget) {
-            const dryPlot = prev.plots.find(
-              (p) =>
-                p.unlocked &&
-                p.cropId &&
-                !p.watered &&
-                p.progressMs < p.durationMs
-            );
-            if (dryPlot) {
-              autoWaterTargetId = dryPlot.id;
-              autoWaterTimerRef.current = 0;
-            }
-          }
-        }
-
-        const waterSpeed = getWaterSpeedMultiplier(prev.upgrades.watering_can);
-
         const plots = prev.plots.map((plot) => {
           if (!plot.unlocked || !plot.cropId) return plot;
           if (plot.progressMs >= plot.durationMs) return plot;
 
-          const becomesWatered =
-            plot.watered || plot.id === autoWaterTargetId;
-          const speed = becomesWatered ? waterSpeed : 0.65;
-          const nextProgress = Math.min(
-            plot.durationMs,
-            plot.progressMs + tickMs * speed
-          );
-
           return {
             ...plot,
-            watered: becomesWatered,
-            progressMs: nextProgress,
+            progressMs: Math.min(plot.durationMs, plot.progressMs + tickMs),
           };
         });
 
@@ -292,13 +266,33 @@ export default function App() {
   };
 
   const handlePlotClick = useCallback(
-    (plotId: number, worldPos: [number, number, number]) => {
+    (
+      plotId: number,
+      worldPos: [number, number, number],
+      swipeMode?: 'plant' | 'harvest'
+    ) => {
+      const canPlaySwipeSound = () => {
+        if (!swipeMode) return true;
+        const now = performance.now();
+        if (now - lastSwipeSoundRef.current < 75) return false;
+        lastSwipeSoundRef.current = now;
+        return true;
+      };
+      const canReportError = () => {
+        if (!swipeMode) return true;
+        const now = performance.now();
+        if (now - lastSwipeErrorRef.current < 1400) return false;
+        lastSwipeErrorRef.current = now;
+        return true;
+      };
+
       setState((prev) => {
         const idx = prev.plots.findIndex((p) => p.id === plotId);
         if (idx === -1) return prev;
         const plot = prev.plots[idx];
 
         if (!plot.unlocked) {
+          if (swipeMode) return prev;
           if (prev.coins < plot.unlockCost) {
             soundEngine.playError();
             showNotice(`پێویستت بە ${plot.unlockCost} سکە هەیە`);
@@ -311,7 +305,11 @@ export default function App() {
           return { ...prev, coins: prev.coins - plot.unlockCost, plots };
         }
 
-        if (plot.cropId && plot.progressMs >= plot.durationMs) {
+        if (
+          (!swipeMode || swipeMode === 'harvest') &&
+          plot.cropId &&
+          plot.progressMs >= plot.durationMs
+        ) {
           const crop = CROP_MAP[plot.cropId];
           const doubleChance = prev.upgrades.soil_quality * 0.22;
           const bonusYield = Math.random() < doubleChance ? 2 : 1;
@@ -321,7 +319,7 @@ export default function App() {
             crop.xp * bonusYield
           );
 
-          soundEngine.playHarvest();
+          if (canPlaySwipeSound()) soundEngine.playHarvest();
           if (leveledUp) {
             soundEngine.playLevelUp();
             showNotice(`پیرۆزە! گەیشتیتە ئاستی ${level}`);
@@ -354,34 +352,32 @@ export default function App() {
           };
         }
 
-        if (plot.cropId && !plot.watered && prev.weather !== 'rainy') {
-          soundEngine.playWater();
-          pushWorldPopup('ئاودرا', 'water', worldPos);
-          const plots = [...prev.plots];
-          plots[idx] = { ...plot, watered: true };
-          return { ...prev, plots };
-        }
-
-        if (!plot.cropId) {
+        if ((!swipeMode || swipeMode === 'plant') && !plot.cropId) {
           if (!selectedTool.startsWith('seed:')) {
-            showNotice('سەرەتا تۆوێک هەڵبژێرە');
-            soundEngine.playError();
+            if (canReportError()) {
+              showNotice('سەرەتا تۆوێک هەڵبژێرە');
+              soundEngine.playError();
+            }
             return prev;
           }
           const cropId = selectedTool.replace('seed:', '') as CropId;
           const crop = CROP_MAP[cropId];
           if (prev.level < crop.unlockLevel) {
-            showNotice(`ئەم تۆوە لە ئاستی ${crop.unlockLevel} دەکرێتەوە`);
-            soundEngine.playError();
+            if (canReportError()) {
+              showNotice(`ئەم تۆوە لە ئاستی ${crop.unlockLevel} دەکرێتەوە`);
+              soundEngine.playError();
+            }
             return prev;
           }
           if (prev.coins < crop.seedCost) {
-            showNotice(`سکەکانت بەش ناکەن بۆ ${crop.name}`);
-            soundEngine.playError();
+            if (canReportError()) {
+              showNotice(`سکەکانت بەش ناکەن بۆ ${crop.name}`);
+              soundEngine.playError();
+            }
             return prev;
           }
 
-          soundEngine.playPlant();
+          if (canPlaySwipeSound()) soundEngine.playPlant();
           pushWorldPopup(`-${crop.seedCost} سکە`, 'neutral', worldPos);
           const plots = [...prev.plots];
           plots[idx] = {
@@ -389,7 +385,7 @@ export default function App() {
             cropId,
             progressMs: 0,
             durationMs: crop.growSeconds * 1000,
-            watered: prev.weather === 'rainy',
+            watered: true,
           };
 
           return { ...prev, coins: prev.coins - crop.seedCost, plots };
@@ -402,9 +398,11 @@ export default function App() {
   );
 
   const handleFeedPen = useCallback(
-    (animalId: AnimalId, worldPos?: [number, number, number]) => {
+    (animalId: AnimalId, penIndex: PenIndex, worldPos?: [number, number, number]) => {
       setState((prev) => {
-        const group = prev.animals.filter((a) => a.animalId === animalId);
+        const group = prev.animals.filter(
+          (a) => a.animalId === animalId && a.penIndex === penIndex
+        );
         if (group.length === 0) return prev;
         if (group[0].fed) return prev;
 
@@ -425,7 +423,7 @@ export default function App() {
         }
 
         const animals = prev.animals.map((pen) =>
-          pen.animalId === animalId
+          pen.animalId === animalId && pen.penIndex === penIndex
             ? { ...pen, fed: true, progressMs: 0, durationMs }
             : pen
         );
@@ -436,9 +434,11 @@ export default function App() {
   );
 
   const handleCollectPen = useCallback(
-    (animalId: AnimalId, worldPos?: [number, number, number]) => {
+    (animalId: AnimalId, penIndex: PenIndex, worldPos?: [number, number, number]) => {
       setState((prev) => {
-        const group = prev.animals.filter((a) => a.animalId === animalId);
+        const group = prev.animals.filter(
+          (a) => a.animalId === animalId && a.penIndex === penIndex
+        );
         if (group.length === 0) return prev;
         const lead = group[0];
         const def = ANIMAL_MAP[animalId];
@@ -465,7 +465,8 @@ export default function App() {
         soundEngine.playAnimal();
         if (leveledUp) {
           soundEngine.playLevelUp();
-          showNotice(`پیرۆزە! گەیشتیتە ئاستی ${level}`);
+          const newCap = getPenMaxCapacity(level);
+          showNotice(`پیرۆزە! گەیشتیتە ئاستی ${level} · هەر قەفەزێک ئێستا ${newCap} ئاژەڵ دەگرێت!`);
         }
         if (worldPos) {
           pushWorldPopup(`+${yieldQty} ${def.productName}`, 'gold', worldPos);
@@ -473,9 +474,8 @@ export default function App() {
           pushModalFeedback(`+${yieldQty} ${def.productName}`, animalId);
         }
 
-        // After collecting, animals become hungry again and need feeding for next batch
         const animals = prev.animals.map((pen) =>
-          pen.animalId === animalId
+          pen.animalId === animalId && pen.penIndex === penIndex
             ? { ...pen, fed: false, progressMs: 0, durationMs }
             : pen
         );
@@ -495,9 +495,71 @@ export default function App() {
     [pushWorldPopup, pushModalFeedback, showNotice]
   );
 
+  const handleUnlockPen = useCallback(
+    (animalId: AnimalId, penIndex: PenIndex, worldPos?: [number, number, number]) => {
+      setState((prev) => {
+        const def = ANIMAL_MAP[animalId];
+        if (prev.level < def.unlockLevel) {
+          soundEngine.playError();
+          showNotice(`ئەم ئاژەڵە لە ئاستی ${def.unlockLevel} دەکرێتەوە`);
+          return prev;
+        }
+        const penKey = makePenKey(animalId, penIndex);
+        if (prev.unlockedPens.includes(penKey)) return prev;
+
+        const cost = getPenUnlockCost(animalId, penIndex);
+        if (prev.coins < cost) {
+          soundEngine.playError();
+          showNotice(`پێویستت بە ${cost} سکە هەیە بۆ کردنەوەی قەفەزی ${penIndex + 1}ی ${def.name}`);
+          return prev;
+        }
+
+        const durationMs = getPenDurationMs(animalId, 1);
+        soundEngine.playUnlock();
+        const label = penIndex === 0 ? 'قەفەزی ١' : 'قەفەزی ٢';
+        if (worldPos) {
+          pushWorldPopup(`${label} کرایەوە!`, 'green', worldPos);
+        } else {
+          pushModalFeedback(`${label} کرایەوە!`, animalId);
+        }
+        showNotice(`${label}ی ${def.name} کرایەوە و ١ ${def.name}ی تێدا دانرا!`);
+
+        return {
+          ...prev,
+          coins: prev.coins - cost,
+          unlockedPens: [...prev.unlockedPens, penKey],
+          animals: [
+            ...prev.animals,
+            {
+              instanceId: `${animalId}_p${penIndex}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+              animalId,
+              penIndex,
+              progressMs: 0,
+              durationMs,
+              fed: false,
+            },
+          ],
+        };
+      });
+    },
+    [pushWorldPopup, pushModalFeedback, showNotice]
+  );
+
   const handlePenClick = useCallback(
-    (animalId: AnimalId, worldPos: [number, number, number]) => {
-      const group = state.animals.filter((a) => a.animalId === animalId);
+    (animalId: AnimalId, penIndex: PenIndex, worldPos: [number, number, number]) => {
+      const penKey = makePenKey(animalId, penIndex);
+      const isUnlocked =
+        state.unlockedPens.includes(penKey) ||
+        state.animals.some((a) => a.animalId === animalId && a.penIndex === penIndex);
+
+      if (!isUnlocked) {
+        handleUnlockPen(animalId, penIndex, worldPos);
+        return;
+      }
+
+      const group = state.animals.filter(
+        (a) => a.animalId === animalId && a.penIndex === penIndex
+      );
       if (group.length === 0) {
         setDecorateActive(false);
         setOpenModal('animals');
@@ -506,16 +568,17 @@ export default function App() {
       const lead = group[0];
       const durationMs = getPenDurationMs(animalId, group.length);
       if (!lead.fed) {
-        handleFeedPen(animalId, worldPos);
+        handleFeedPen(animalId, penIndex, worldPos);
       } else if (lead.progressMs >= durationMs) {
-        handleCollectPen(animalId, worldPos);
+        handleCollectPen(animalId, penIndex, worldPos);
       } else {
         const def = ANIMAL_MAP[animalId];
         const left = Math.max(1, Math.ceil((durationMs - lead.progressMs) / 1000));
-        showNotice(`${def.penName} (${group.length}) · ${left} چرکە ماوە`);
+        const maxCap = getPenMaxCapacity(state.level);
+        showNotice(`${def.penName} ${penIndex + 1} (${group.length}/${maxCap}) · ${left} چرکە ماوە`);
       }
     },
-    [state.animals, handleFeedPen, handleCollectPen, showNotice]
+    [state.animals, state.unlockedPens, state.level, handleFeedPen, handleCollectPen, handleUnlockPen, showNotice]
   );
 
   const handlePlaceDecoration = useCallback(
@@ -565,26 +628,6 @@ export default function App() {
     },
     [pushWorldPopup]
   );
-
-  const handleWaterAll = () => {
-    setState((prev) => {
-      let wateredCount = 0;
-      const plots = prev.plots.map((p) => {
-        if (p.unlocked && p.cropId && !p.watered && p.progressMs < p.durationMs) {
-          wateredCount += 1;
-          return { ...p, watered: true };
-        }
-        return p;
-      });
-      if (wateredCount === 0) {
-        showNotice('هەموو زەوییە چێنراوەکان تەڕن');
-        return prev;
-      }
-      soundEngine.playWater();
-      showNotice(`${wateredCount} زەوی ئاودران!`);
-      return { ...prev, plots };
-    });
-  };
 
   const handleHarvestAll = () => {
     setState((prev) => {
@@ -641,7 +684,7 @@ export default function App() {
   };
 
   const handleBuyAnimal = useCallback(
-    (animalId: AnimalId) => {
+    (animalId: AnimalId, preferredPenIndex?: PenIndex) => {
       setState((prev) => {
         const def = ANIMAL_MAP[animalId];
         if (prev.level < def.unlockLevel) {
@@ -649,8 +692,45 @@ export default function App() {
           showNotice(`ئەم ئاژەڵە لە ئاستی ${def.unlockLevel} دەکرێتەوە`);
           return prev;
         }
-        const existing = prev.animals.filter((a) => a.animalId === animalId);
-        const buyCost = getAnimalBuyCost(animalId, existing.length);
+        const maxCap = getPenMaxCapacity(prev.level);
+
+        // Pick target pen slot (explicitly chosen pen OR auto-find an unlocked pen with space)
+        let targetPen: PenIndex = preferredPenIndex ?? 0;
+        if (preferredPenIndex === undefined) {
+          const p0Key = makePenKey(animalId, 0);
+          const p1Key = makePenKey(animalId, 1);
+          const p0Unlocked = prev.unlockedPens.includes(p0Key);
+          const p1Unlocked = prev.unlockedPens.includes(p1Key);
+          const p0Count = prev.animals.filter((a) => a.animalId === animalId && a.penIndex === 0).length;
+          const p1Count = prev.animals.filter((a) => a.animalId === animalId && a.penIndex === 1).length;
+          if (!p0Unlocked) {
+            targetPen = 0;
+          } else if (p0Count < maxCap) {
+            targetPen = 0;
+          } else if (p1Unlocked && p1Count < maxCap) {
+            targetPen = 1;
+          } else {
+            soundEngine.playError();
+            showNotice(`قەفەزەکان پڕن (${maxCap}/${maxCap})! بگە بە ئاستی ${prev.level + 1} یان قەفەزی ٢ بکەرەوە`);
+            return prev;
+          }
+        }
+
+        const existing = prev.animals.filter(
+          (a) => a.animalId === animalId && a.penIndex === targetPen
+        );
+        if (existing.length >= maxCap) {
+          soundEngine.playError();
+          showNotice(`ئەم قەفەزە پڕە (${existing.length}/${maxCap})! بگە بە ئاستی ${prev.level + 1} بۆ +١ ${def.name}`);
+          return prev;
+        }
+
+        const penKey = makePenKey(animalId, targetPen);
+        const isUnlockingPen = !prev.unlockedPens.includes(penKey) && existing.length === 0;
+        const buyCost = isUnlockingPen
+          ? getPenUnlockCost(animalId, targetPen)
+          : getAnimalBuyCost(animalId, existing.length);
+
         if (prev.coins < buyCost) {
           soundEngine.playError();
           showNotice(`پێویستت بە ${buyCost} سکە هەیە بۆ کڕینی ${def.name}`);
@@ -665,24 +745,29 @@ export default function App() {
         soundEngine.playUnlock();
         showNotice(
           existing.length === 0
-            ? `${def.penName} کرایەوە!`
-            : `${def.name}ێکی زیادە کڕدرا! ئێستا ${newCount} دانەن و خێراترن`
+            ? `${def.penName} ${targetPen + 1} کرایەوە!`
+            : `${def.name}ێکی زیادە کڕدرا (${newCount}/${maxCap})`
         );
 
         const updatedAnimals = prev.animals.map((pen) =>
-          pen.animalId === animalId
+          pen.animalId === animalId && pen.penIndex === targetPen
             ? { ...pen, durationMs: newDurationMs, progressMs: Math.min(pen.progressMs, newDurationMs) }
             : pen
         );
+        const nextUnlocked = prev.unlockedPens.includes(penKey)
+          ? prev.unlockedPens
+          : [...prev.unlockedPens, penKey];
 
         return {
           ...prev,
           coins: prev.coins - buyCost,
+          unlockedPens: nextUnlocked,
           animals: [
             ...updatedAnimals,
             {
-              instanceId: `${animalId}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+              instanceId: `${animalId}_p${targetPen}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
               animalId,
+              penIndex: targetPen,
               progressMs: leadFed ? leadProgress : 0,
               durationMs: newDurationMs,
               fed: leadFed,
@@ -817,18 +902,108 @@ export default function App() {
         }
 
         soundEngine.playUpgrade();
-        showNotice(`${def.name} گەیشتە ئاستی ${currentLvl + 1}!`);
+        const nextLevel = currentLvl + 1;
+
+        if (upgradeId === 'field_size') {
+          const oldSize = getFieldGridSize(currentLvl);
+          const newSize = getFieldGridSize(nextLevel);
+          const expandedPlots = createPlotsForGrid(newSize);
+          for (let i = 0; i < prev.plots.length; i++) {
+            const p = prev.plots[i];
+            const r = Math.floor(i / oldSize);
+            const c = i % oldSize;
+            if (r < newSize && c < newSize) {
+              const targetIdx = r * newSize + c;
+              expandedPlots[targetIdx] = {
+                ...p,
+                id: targetIdx,
+                unlocked: true,
+                unlockCost: 0,
+              };
+            }
+          }
+          soundEngine.playLevelUp();
+          showNotice(
+            `کێڵگەکە گەورە کرا بۆ ${newSize}×${newSize} (${newSize * newSize} خانە)!`
+          );
+          return {
+            ...prev,
+            coins: prev.coins - cost,
+            plots: expandedPlots,
+            upgrades: {
+              ...prev.upgrades,
+              field_size: nextLevel,
+            },
+          };
+        }
+
+        showNotice(`${def.name} گەیشتە ئاستی ${nextLevel}!`);
         return {
           ...prev,
           coins: prev.coins - cost,
           upgrades: {
             ...prev.upgrades,
-            [upgradeId]: currentLvl + 1,
+            [upgradeId]: nextLevel,
           },
         };
       });
     },
     [showNotice]
+  );
+
+  const handleExpandField = useCallback(
+    (worldPos: [number, number, number]) => {
+      setState((prev) => {
+        const def = UPGRADES.find((u) => u.id === 'field_size');
+        if (!def) return prev;
+        const currentLvl = prev.upgrades.field_size;
+        if (currentLvl >= def.maxLevel) return prev;
+        const cost = def.costs[currentLvl];
+        if (prev.coins < cost) {
+          soundEngine.playError();
+          showNotice(
+            `پێویستت بە ${(cost - prev.coins).toLocaleString('en-US')} دیناری ترە بۆ گەورەکردنی کێڵگە`
+          );
+          return prev;
+        }
+        const nextLevel = currentLvl + 1;
+        const oldSize = getFieldGridSize(currentLvl);
+        const newSize = getFieldGridSize(nextLevel);
+        const expandedPlots = createPlotsForGrid(newSize);
+        const sizeDelta = newSize - oldSize;
+        for (let i = 0; i < prev.plots.length; i++) {
+          const p = prev.plots[i];
+          const r = Math.floor(i / oldSize);
+          const c = i % oldSize;
+          const targetCol = c + sizeDelta;
+          if (r < newSize && targetCol >= 0 && targetCol < newSize) {
+            const targetIdx = r * newSize + targetCol;
+            expandedPlots[targetIdx] = {
+              ...p,
+              id: targetIdx,
+              unlocked: true,
+              unlockCost: 0,
+            };
+          }
+        }
+        soundEngine.playUpgrade();
+        soundEngine.playLevelUp();
+        pushWorldPopup(`${newSize}×${newSize}!`, 'gold', worldPos);
+        showNotice(
+          `کێڵگەکە گەورە کرا بۆ ${newSize}×${newSize} (${newSize * newSize} خانە)!`
+        );
+        return {
+          ...prev,
+          coins: prev.coins - cost,
+          plots: expandedPlots,
+          upgrades: {
+            ...prev.upgrades,
+            field_size: nextLevel,
+          },
+        };
+      });
+    },
+    [pushWorldPopup, showNotice]
   );
 
   const readyCropsCount = useMemo(
@@ -840,13 +1015,13 @@ export default function App() {
   );
 
   const readyAnimalsCount = useMemo(() => {
-    const readySpecies = new Set<AnimalId>();
+    const readyPens = new Set<string>();
     for (const a of state.animals) {
       if (a.fed && a.progressMs >= a.durationMs) {
-        readySpecies.add(a.animalId);
+        readyPens.add(`${a.animalId}:${a.penIndex}`);
       }
     }
-    return readySpecies.size;
+    return readyPens.size;
   }, [state.animals]);
 
   const readyOrdersCount = useMemo(
@@ -895,6 +1070,7 @@ export default function App() {
         }}
         onPlaceDecoration={handlePlaceDecoration}
         onRemoveDecoration={handleRemoveDecoration}
+        onExpandField={handleExpandField}
       />
 
       {/* Top Floating HUD blended directly into the 3D game screen (no separating bar) */}
@@ -1168,15 +1344,7 @@ export default function App() {
 
               <span aria-hidden="true" className="w-px h-9 bg-white/30 shrink-0 mx-0.5" />
 
-              {/* Quick actions */}
-              <button
-                type="button"
-                onClick={handleWaterAll}
-                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#E3F1F8]/95 hover:bg-[#CCE5F2] border-2 border-[#7FB4CE] text-[#174A66] text-xs font-display font-bold shadow-[0_2px_0_rgba(23,74,102,0.28)] active:translate-y-[1px] cursor-pointer whitespace-nowrap"
-              >
-                <Droplets className="w-4 h-4" />
-                ئاودان
-              </button>
+              {/* Quick action */}
               <button
                 type="button"
                 onClick={handleHarvestAll}
@@ -1249,6 +1417,7 @@ export default function App() {
                   level={state.level}
                   inventory={state.inventory}
                   animals={state.animals}
+                  unlockedPens={state.unlockedPens}
                   orders={state.orders}
                   upgrades={state.upgrades}
                   onSellOne={handleSellOne}
@@ -1269,13 +1438,15 @@ export default function App() {
               ) : (
                 <AnimalsYard
                   animals={state.animals}
+                  unlockedPens={state.unlockedPens}
                   coins={state.coins}
                   level={state.level}
                   basketLevel={state.upgrades.harvest_basket}
                   feedbacks={modalFeedbacks}
-                  onFeedPen={(animalId) => handleFeedPen(animalId)}
-                  onCollectPen={(animalId) => handleCollectPen(animalId)}
-                  onBuyAnimal={handleBuyAnimal}
+                  onFeedPen={(animalId, penIndex) => handleFeedPen(animalId, penIndex)}
+                  onCollectPen={(animalId, penIndex) => handleCollectPen(animalId, penIndex)}
+                  onBuyAnimal={(animalId, penIndex) => handleBuyAnimal(animalId, penIndex)}
+                  onUnlockPen={(animalId, penIndex) => handleUnlockPen(animalId, penIndex)}
                 />
               )}
             </div>
@@ -1362,7 +1533,9 @@ export default function App() {
             </div>
 
             <div className="flex items-center justify-between text-xs text-[#5C442B] bg-[#EFE5D1] border border-[#D4C3A3] rounded-xl px-3 py-2 tabular-nums">
-              <span>زەوییە کراوەکان: {state.plots.filter((p) => p.unlocked).length}/16</span>
+              <span>
+                کێڵگە: {getFieldGridSize(state.upgrades.field_size)}×{getFieldGridSize(state.upgrades.field_size)} ({state.plots.length} خانە)
+              </span>
               <span className="inline-flex items-center gap-1 font-semibold">
                 <Sun className="w-3.5 h-3.5 text-[#E09B14]" />
                 بەهاری سەوز
