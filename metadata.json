@@ -1,0 +1,6 @@
+{
+  "name": "کێڵگەی بەهار",
+  "description": "یارییەکی کێڵگەیی ئارام و خۆش لە دۆڵێکی سەوزی بەهاردا — کشتوکاڵ بکە، ئاژەڵەکان بەخێو بکە و بەرهەمەکانت بفرۆشە.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,311 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Vazirmatn", "Noto Sans Arabic", system-ui, -apple-system, sans-serif;
+  --font-sans: "Vazirmatn", "Noto Sans Arabic", system-ui, -apple-system, sans-serif;
+
+  --color-meadow-50: #F4F8EE;
+  --color-meadow-100: #E7F0DC;
+  --color-meadow-200: #D0E1BB;
+  --color-meadow-600: #3E6B2E;
+  --color-meadow-700: #2E5221;
+  --color-meadow-800: #1E3616;
+
+  --color-soil-dry: #7C5336;
+  --color-soil-wet: #4A2F1C;
+  --color-soil-rim: #5F3D25;
+
+  --color-gold-400: #E6AF3C;
+  --color-gold-500: #D1911E;
+  --color-gold-600: #A86F10;
+
+  --color-parchment: #FAF7F0;
+  --color-parchment-border: #DCD3C0;
+  --color-ink: #1E2A1A;
+  --color-ink-muted: #52614B;
+}
+
+html,
+body {
+  font-family: var(--font-sans);
+  letter-spacing: 0 !important;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  font-variant-ligatures: normal;
+  overflow-x: hidden;
+}
+
+button,
+input,
+select,
+textarea,
+h1,
+h2,
+h3,
+h4,
+p,
+span,
+div {
+  letter-spacing: 0 !important;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 240, 200, 0.52) transparent;
+}
+
+.hud-scroll::-webkit-scrollbar {
+  height: 5px;
+}
+
+.hud-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.hud-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 240, 200, 0.52);
+  border-radius: 9999px;
+}
+
+.hud-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 240, 200, 0.78);
+}
+
+@keyframes gentle-sway {
+  0%,
+  100% {
+    transform: rotate(-2deg) translateY(0);
+  }
+  50% {
+    transform: rotate(2deg) translateY(-2px);
+  }
+}
+
+@keyframes float-up {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.9);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -10px) scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -44px) scale(0.96);
+  }
+}
+
+@keyframes ready-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+
+@keyframes rain-fall {
+  0% {
+    transform: translateY(-10vh) translateX(6px);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.65;
+  }
+  85% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateY(105vh) translateX(-18px);
+    opacity: 0;
+  }
+}
+
+.animate-sway {
+  animation: gentle-sway 2.8s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-float-up {
+  animation: float-up 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-ready {
+  animation: ready-pulse 1.9s ease-in-out infinite;
+}
+
+.animate-rain {
+  animation: rain-fall linear infinite;
+}
+
+@keyframes coin-sheen {
+  0%,
+  58% {
+    transform: translateX(180%) skewX(-24deg);
+    opacity: 0;
+  }
+  66% {
+    opacity: 0.78;
+  }
+  84% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translateX(-180%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes coin-float {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-3deg) scale(1);
+  }
+  50% {
+    transform: translateY(-2.5px) rotate(4deg) scale(1.04);
+  }
+}
+
+@keyframes coin-aura {
+  0%,
+  100% {
+    opacity: 0.48;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes sparkle-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  38% {
+    opacity: 1;
+    transform: scale(1.15) rotate(22deg);
+  }
+  65% {
+    opacity: 0.2;
+    transform: scale(0.6) rotate(45deg);
+  }
+}
+
+@keyframes coin-pop {
+  0% {
+    transform: scale(1);
+  }
+  32% {
+    transform: scale(1.26) rotate(-8deg);
+  }
+  64% {
+    transform: scale(0.94) rotate(4deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes coin-delta {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.78);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.08);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-14px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-24px) scale(0.92);
+  }
+}
+
+.animate-coin-sheen {
+  animation: coin-sheen 3.1s ease-in-out infinite;
+}
+
+.animate-coin-float {
+  animation: coin-float 2.6s ease-in-out infinite;
+}
+
+.animate-coin-aura {
+  animation: coin-aura 2.2s ease-in-out infinite;
+}
+
+.animate-sparkle-twinkle {
+  animation: sparkle-twinkle 2.1s ease-in-out infinite;
+}
+
+.animate-coin-pop {
+  animation: coin-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-coin-delta {
+  animation: coin-delta 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sway,
+  .animate-ready,
+  .animate-rain,
+  .animate-float-up,
+  .animate-coin-sheen,
+  .animate-coin-float,
+  .animate-coin-aura,
+  .animate-sparkle-twinkle,
+  .animate-coin-pop,
+  .animate-coin-delta {
+    animation: none !important;
+  }
+}
+
+/* Subtle earthy soil furrow pattern */
+.soil-furrows-dry {
+  background-color: #84593b;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(56, 34, 18, 0.22) 0px,
+      rgba(56, 34, 18, 0.22) 3px,
+      rgba(255, 224, 185, 0.08) 3px,
+      rgba(255, 224, 185, 0.08) 12px
+    );
+}
+
+.soil-furrows-wet {
+  background-color: #4f311c;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(26, 14, 6, 0.34) 0px,
+      rgba(26, 14, 6, 0.34) 3px,
+      rgba(130, 175, 195, 0.08) 3px,
+      rgba(130, 175, 195, 0.08) 12px
+    );
+}
+
+.soil-locked {
+  background-color: #86a468;
+  background-image:
+    radial-gradient(circle at 22% 28%, rgba(255, 255, 255, 0.16) 0 4px, transparent 5px),
+    radial-gradient(circle at 74% 66%, rgba(42, 74, 28, 0.22) 0 6px, transparent 7px),
+    radial-gradient(circle at 48% 82%, rgba(255, 255, 255, 0.1) 0 3px, transparent 4px);
+}
