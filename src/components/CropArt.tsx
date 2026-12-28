@@ -1,5 +1,5 @@
 import React from 'react';
-import { AnimalId, CropId, ItemId } from '../game/types';
+import { AnimalId, CropId, FeedId, ItemId } from '../game/types';
 
 export function CropStageSvg({
   cropId,
@@ -115,6 +115,23 @@ export function ItemIcon({
           ))}
         </svg>
       );
+    case 'corn':
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+          <ellipse cx="32" cy="56" rx="18" ry="4.5" fill="#3B2312" opacity="0.26" />
+          <path d="M29 53 C20 46 15 36 16 24 C24 27 29 36 30 50 Z" fill="#4E9632" stroke="#234D14" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M35 53 C44 46 49 36 48 24 C40 27 35 36 34 50 Z" fill="#3F8226" stroke="#234D14" strokeWidth="2.2" strokeLinejoin="round" />
+          <ellipse cx="32" cy="30" rx="10.5" ry="19" fill="#F6C636" stroke="#9A6608" strokeWidth="2.4" />
+          {[17, 24, 31, 38, 44].map((y) => (
+            <g key={y} fill="#FFE27A" stroke="#C78A14" strokeWidth="0.9">
+              <rect x="25" y={y} width="4.5" height="4.5" rx="1.2" />
+              <rect x="29.8" y={y - 0.5} width="4.5" height="4.5" rx="1.2" />
+              <rect x="34.6" y={y} width="4.5" height="4.5" rx="1.2" />
+            </g>
+          ))}
+          <path d="M26 52 C28 43 30 39 32 39 C34 39 36 43 38 52 Z" fill="#5DB03E" stroke="#234D14" strokeWidth="2" strokeLinejoin="round" />
+        </svg>
+      );
     case 'tomato':
       return (
         <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
@@ -181,6 +198,145 @@ export function ItemIcon({
           <path d="M32 30 L32 11" stroke="#F04A2B" strokeWidth="2.6" strokeLinecap="round" fill="none" />
           <path d="M32 30 C35 22 38 17 40 13" stroke="#E83823" strokeWidth="2.4" strokeLinecap="round" fill="none" />
           <circle cx="32" cy="11" r="2.2" fill="#F2B830" />
+        </svg>
+      );
+    case 'potato':
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+          <ellipse cx="32" cy="54" rx="20" ry="4.5" fill="#3B2312" opacity="0.28" />
+          <ellipse cx="40" cy="40" rx="14" ry="11" transform="rotate(14 40 40)" fill="#B88446" stroke="#6E491E" strokeWidth="2.4" />
+          <ellipse cx="26" cy="34" rx="16" ry="13" transform="rotate(-18 26 34)" fill="#D9A760" stroke="#6E491E" strokeWidth="2.5" />
+          <path d="M16 28 C20 22 28 20 33 22" stroke="#F5D396" strokeWidth="3.2" strokeLinecap="round" fill="none" opacity="0.78" />
+          <circle cx="22" cy="33" r="1.9" fill="#7A5122" />
+          <circle cx="31" cy="38" r="1.7" fill="#7A5122" />
+          <circle cx="28" cy="29" r="1.4" fill="#7A5122" />
+          <circle cx="43" cy="38" r="1.7" fill="#6E491E" />
+          <circle cx="39" cy="45" r="1.5" fill="#6E491E" />
+        </svg>
+      );
+    case 'fava_bean':
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+          <ellipse cx="32" cy="55" rx="19" ry="4.5" fill="#3B2312" opacity="0.26" />
+          <path
+            d="M15 44 C11 33 22 14 44 12 C51 11 53 18 47 26 C39 36 27 49 18 49 C16 49 15 47 15 44 Z"
+            fill="#5AA63A"
+            stroke="#244E14"
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M23 48 C31 39 43 26 49 18"
+            stroke="#94D96A"
+            strokeWidth="3"
+            strokeLinecap="round"
+            fill="none"
+            opacity="0.75"
+          />
+          <circle cx="26" cy="39" r="5" fill="#8CD656" stroke="#2D5E19" strokeWidth="1.6" />
+          <circle cx="34" cy="30" r="5.2" fill="#9EE067" stroke="#2D5E19" strokeWidth="1.6" />
+          <circle cx="42" cy="21" r="4.6" fill="#8CD656" stroke="#2D5E19" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'cabbage':
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+          <ellipse cx="32" cy="54" rx="19" ry="4.5" fill="#3B2312" opacity="0.26" />
+          <circle cx="32" cy="34" r="19" fill="#4B9C4D" stroke="#214E22" strokeWidth="2.5" />
+          <path d="M16 32 C17 20 26 14 34 15 C28 22 25 31 28 46 C20 45 15 39 16 32 Z" fill="#68BD5D" stroke="#285E26" strokeWidth="1.8" />
+          <path d="M48 32 C47 20 38 14 30 15 C36 22 39 31 36 46 C44 45 49 39 48 32 Z" fill="#5DB055" stroke="#285E26" strokeWidth="1.8" />
+          <ellipse cx="32" cy="32" rx="10" ry="12" fill="#A9E67E" stroke="#3B7832" strokeWidth="1.9" />
+          <path d="M32 23 L32 42" stroke="#64A84E" strokeWidth="2" strokeLinecap="round" />
+          <path d="M27 32 C29 29 35 29 37 32" stroke="#64A84E" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+        </svg>
+      );
+    case 'chia':
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+          <ellipse cx="32" cy="55" rx="17" ry="4.5" fill="#3B2312" opacity="0.26" />
+          <path d="M32 54 L32 26" stroke="#3B6E24" strokeWidth="3.2" strokeLinecap="round" />
+          <path d="M23 53 L21 31" stroke="#3B6E24" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M41 53 L43 31" stroke="#3B6E24" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M31 44 C22 44 17 38 18 32 C24 33 29 37 31 44 Z" fill="#5BA63A" stroke="#244E14" strokeWidth="1.8" />
+          <path d="M33 44 C42 44 47 38 46 32 C40 33 35 37 33 44 Z" fill="#4D942E" stroke="#244E14" strokeWidth="1.8" />
+          <ellipse cx="32" cy="18" rx="6.5" ry="11" fill="#6F5EC7" stroke="#34286E" strokeWidth="2" />
+          <ellipse cx="21" cy="26" rx="5" ry="8.5" transform="rotate(-14 21 26)" fill="#8474D9" stroke="#34286E" strokeWidth="1.8" />
+          <ellipse cx="43" cy="26" rx="5" ry="8.5" transform="rotate(14 43 26)" fill="#8474D9" stroke="#34286E" strokeWidth="1.8" />
+          <circle cx="32" cy="12" r="2.2" fill="#D5CCFF" />
+          <circle cx="30" cy="18" r="1.8" fill="#C4B8FF" />
+          <circle cx="34" cy="22" r="1.8" fill="#C4B8FF" />
+        </svg>
+      );
+    case 'flower':
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+          <ellipse cx="32" cy="55" rx="16" ry="4.5" fill="#3B2312" opacity="0.26" />
+          <path d="M32 54 L32 30" stroke="#3D7824" strokeWidth="3.5" strokeLinecap="round" />
+          <path d="M31 46 C22 45 17 39 18 33 C24 34 29 39 31 46 Z" fill="#5EA83A" stroke="#244E14" strokeWidth="2" />
+          <path d="M33 44 C42 43 47 37 46 31 C40 32 35 37 33 44 Z" fill="#4E942E" stroke="#244E14" strokeWidth="2" />
+          {[0, 72, 144, 216, 288].map((deg) => (
+            <ellipse
+              key={deg}
+              cx="32"
+              cy="17"
+              rx="6.8"
+              ry="9.5"
+              transform={`rotate(${deg} 32 27)`}
+              fill="#F25CA2"
+              stroke="#7A1D4B"
+              strokeWidth="2"
+            />
+          ))}
+          <circle cx="32" cy="27" r="6.8" fill="#FFE066" stroke="#9E6D08" strokeWidth="2" />
+          <circle cx="30" cy="25" r="1.8" fill="#FFF7CC" />
+        </svg>
+      );
+    case 'sarmahub':
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+          <ellipse cx="32" cy="55" rx="19" ry="4.5" fill="#1C3328" opacity="0.26" />
+          <path d="M32 52 C20 48 12 36 16 20 C24 22 30 33 32 52 Z" fill="#237D6B" stroke="#0E4238" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M32 52 C44 48 52 36 48 20 C40 22 34 33 32 52 Z" fill="#2B947E" stroke="#0E4238" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M32 52 C22 39 24 20 32 10 C40 20 42 39 32 52 Z" fill="#45B89E" stroke="#0E4238" strokeWidth="2.3" strokeLinejoin="round" />
+          <path d="M32 15 L32 48" stroke="#A6F0DC" strokeWidth="2.2" strokeLinecap="round" opacity="0.8" />
+          <path d="M32 26 L37 31 L32 36 L27 31 Z" fill="#FFD166" stroke="#8F6008" strokeWidth="1.8" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'barley':
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+          <ellipse cx="32" cy="55" rx="18" ry="4.5" fill="#3B2312" opacity="0.26" />
+          <path d="M24 54 C24 38 22 26 17 14" stroke="#998233" strokeWidth="2.8" strokeLinecap="round" fill="none" />
+          <path d="M32 54 C33 38 35 24 40 12" stroke="#A68C32" strokeWidth="3" strokeLinecap="round" fill="none" />
+          <path d="M40 54 C42 40 45 28 50 18" stroke="#998233" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+          {[18, 25, 32, 39].map((y) => (
+            <g key={y}>
+              <ellipse cx="34" cy={y} rx="4.4" ry="2.6" transform={`rotate(-32 34 ${y})`} fill="#E8CE6B" stroke="#826C1C" strokeWidth="1.3" />
+              <ellipse cx="39" cy={y + 2} rx="4.2" ry="2.5" transform={`rotate(30 39 ${y + 2})`} fill="#D6BA52" stroke="#826C1C" strokeWidth="1.3" />
+            </g>
+          ))}
+          <path d="M36 16 L34 6 M40 14 L43 5 M43 16 L49 8" stroke="#F7E8A8" strokeWidth="1.8" strokeLinecap="round" />
+          <ellipse cx="19" cy="22" rx="4" ry="2.4" transform="rotate(-35 19 22)" fill="#E8CE6B" stroke="#826C1C" strokeWidth="1.2" />
+          <ellipse cx="22" cy="30" rx="4" ry="2.4" transform="rotate(-32 22 30)" fill="#D6BA52" stroke="#826C1C" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'fig':
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+          <ellipse cx="32" cy="55" rx="18" ry="4.5" fill="#3B2312" opacity="0.28" />
+          <path d="M32 14 C36 9 43 9 46 14 C40 18 35 17 32 14 Z" fill="#4E9632" stroke="#244E14" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M32 10 L32 16" stroke="#5C3B1E" strokeWidth="3.2" strokeLinecap="round" />
+          <path
+            d="M32 15 C37 15 39 22 44 27 C51 34 50 48 38 52 C34 53 30 53 26 52 C14 48 13 34 20 27 C25 22 27 15 32 15 Z"
+            fill="#6F3382"
+            stroke="#3B1847"
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+          />
+          <path d="M22 32 C23 26 27 22 30 20" stroke="#BA77D1" strokeWidth="3.2" strokeLinecap="round" fill="none" opacity="0.7" />
+          <path d="M35 37 C38 33 43 34 44 39 C44 44 39 48 34 45 Z" fill="#D94A6C" stroke="#F5CFD9" strokeWidth="1.1" />
+          <circle cx="38" cy="40" r="1.2" fill="#FFF0C2" />
+          <circle cx="41" cy="42" r="1.1" fill="#FFF0C2" />
         </svg>
       );
     case 'egg':
@@ -368,6 +524,90 @@ export function AnimalIllustrationSvg({
       <circle cx="69" cy="104" r="2.6" fill="#592832" />
       <circle cx="66" cy="90" r="3.2" fill="#261A18" />
       <circle cx="84" cy="90" r="3.2" fill="#261A18" />
+    </svg>
+  );
+}
+
+export function FeedBagIcon({
+  feedId,
+  className = 'w-11 h-11',
+}: {
+  feedId: FeedId;
+  className?: string;
+}) {
+  const palette: Record<
+    FeedId,
+    { bag: string; shade: string; band: string; stroke: string; badge: string }
+  > = {
+    chicken_feed: {
+      bag: '#E8C99B',
+      shade: '#CFA972',
+      band: '#C9442B',
+      stroke: '#6E2616',
+      badge: '#FFD44D',
+    },
+    sheep_goat_feed: {
+      bag: '#E4DFC8',
+      shade: '#C6BF9E',
+      band: '#3E7A34',
+      stroke: '#1E4218',
+      badge: '#A9DF72',
+    },
+    pig_peacock_feed: {
+      bag: '#DCE8E4',
+      shade: '#B7CFC8',
+      band: '#1E889B',
+      stroke: '#0D434D',
+      badge: '#FF9AB0',
+    },
+    cow_feed: {
+      bag: '#E5DFD2',
+      shade: '#C4BBA8',
+      band: '#3B66A8',
+      stroke: '#1B3459',
+      badge: '#FFE17A',
+    },
+  };
+  const c = palette[feedId];
+
+  return (
+    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+      <ellipse cx="32" cy="56" rx="20" ry="4.5" fill="#3B2312" opacity="0.22" />
+      <path
+        d="M23 12 L20 18 L44 18 L41 12 C37 15 27 15 23 12 Z"
+        fill={c.shade}
+        stroke={c.stroke}
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      <rect x="20" y="17" width="24" height="5" rx="2.5" fill={c.band} stroke={c.stroke} strokeWidth="2" />
+      <path
+        d="M19 22 C13 30 12 44 16 53 C22 56 42 56 48 53 C52 44 51 30 45 22 Z"
+        fill={c.bag}
+        stroke={c.stroke}
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M14 39 L50 39 L49 46 L15 46 Z"
+        fill={c.band}
+        opacity="0.92"
+      />
+      <circle cx="32" cy="34" r="9.5" fill={c.badge} stroke={c.stroke} strokeWidth="2" />
+      {feedId === 'chicken_feed' && (
+        <path d="M29 38 C29 32 32 28 35 28 C35 34 32 38 29 38 Z" fill="#C9442B" />
+      )}
+      {feedId === 'sheep_goat_feed' && (
+        <path d="M26 36 C28 30 33 28 38 31 C36 37 31 39 26 36 Z" fill="#2F6E24" />
+      )}
+      {feedId === 'pig_peacock_feed' && (
+        <circle cx="32" cy="34" r="4.5" fill="#1E889B" />
+      )}
+      {feedId === 'cow_feed' && (
+        <path d="M28 38 L32 29 L36 38 Z" fill="#3B66A8" />
+      )}
+      <circle cx="24" cy="49" r="1.5" fill="#FFF9EC" opacity="0.65" />
+      <circle cx="40" cy="49" r="1.5" fill="#FFF9EC" opacity="0.65" />
     </svg>
   );
 }

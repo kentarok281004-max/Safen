@@ -32,6 +32,11 @@ export function TitleScreen({
 
       <main className="relative z-10 w-full max-w-2xl mx-auto px-6 py-12 text-center space-y-8">
         <div className="space-y-4">
+          <img
+            src="/favicon.png"
+            alt="ئایکۆنی یاریی کێڵگەی بەهار"
+            className="w-24 h-24 sm:w-28 sm:h-28 mx-auto rounded-3xl object-cover border-2 border-[#FFF6DF]/85 shadow-[0_8px_22px_rgba(16,24,10,0.45)]"
+          />
           <p className="text-sm font-semibold text-[#EFE7CE]">
             یاریی کێڵگەیی و کشتوکاڵ
           </p>

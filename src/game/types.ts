@@ -1,12 +1,33 @@
 export type CropId =
   | 'wheat'
-  | 'tomato'
-  | 'cucumber'
-  | 'pomegranate'
+  | 'corn'
   | 'watermelon'
-  | 'saffron';
+  | 'fava_bean'
+  | 'barley'
+  | 'flower'
+  | 'cabbage'
+  | 'tomato'
+  | 'potato'
+  | 'cucumber'
+  | 'fig'
+  | 'sarmahub'
+  | 'pomegranate'
+  | 'saffron'
+  | 'chia';
 
 export type AnimalId = 'chicken' | 'sheep' | 'goat' | 'cow' | 'peacock' | 'pig';
+
+export type FeedId =
+  | 'chicken_feed'
+  | 'sheep_goat_feed'
+  | 'pig_peacock_feed'
+  | 'cow_feed';
+
+export type MillId =
+  | 'chicken_mill'
+  | 'sheep_goat_mill'
+  | 'pig_peacock_mill'
+  | 'cow_mill';
 
 export type PenIndex = 0 | 1;
 
@@ -50,13 +71,13 @@ export interface PlacedDecoration {
 
 export type ToolMode = 'water' | 'harvest' | `seed:${CropId}` | 'decorate_remove';
 
-export type CameraPreset = 'overview' | 'fields' | 'pasture' | 'market';
+export type CameraPreset = 'overview' | 'fields' | 'pasture' | 'market' | 'mills';
 
 export type WeatherKind = 'sunny' | 'rainy';
 
 export type GameScreen = 'TITLE_MENU' | 'PLAYING';
 
-export type OpenModal = null | 'market' | 'animals' | 'decorate';
+export type OpenModal = null | 'market' | 'animals' | 'decorate' | 'mills';
 
 export interface CropDefinition {
   id: CropId;
@@ -84,7 +105,33 @@ export interface AnimalDefinition {
   productSellPrice: number;
   xp: number;
   unlockLevel: number;
+  secondPenUnlockLevel: number;
   imageUrl?: string;
+}
+
+export interface FeedMillDefinition {
+  id: MillId;
+  feedId: FeedId;
+  name: string;
+  feedName: string;
+  description: string;
+  targetAnimals: AnimalId[];
+  ingredients: Partial<Record<CropId, number>>;
+  outputQty: number;
+  craftSeconds: number;
+  xp: number;
+  unlockLevel: number;
+  accentHex: string;
+  roofColor: number;
+  bodyColor: number;
+}
+
+export interface FeedMillState {
+  millId: MillId;
+  crafting: boolean;
+  progressMs: number;
+  durationMs: number;
+  readyCount: number;
 }
 
 export interface UpgradeDefinition {
@@ -140,7 +187,7 @@ export interface WorldPopup {
   worldY: number;
   worldZ: number;
   text: string;
-  tone: 'gold' | 'green' | 'water' | 'neutral';
+  tone: 'gold' | 'green' | 'water' | 'neutral' | 'warn';
   createdAt: number;
 }
 
@@ -156,9 +203,12 @@ export interface FarmSaveState {
   totalHarvested: number;
   totalEarned: number;
   inventory: Record<ItemId, number>;
+  feedInventory: Record<FeedId, number>;
+  feedMills: FeedMillState[];
   plots: FarmPlotState[];
   animals: AnimalPenState[];
   unlockedPens: PenKey[];
+  penLevels: Partial<Record<PenKey, number>>;
   decorations: PlacedDecoration[];
   upgrades: Record<UpgradeId, number>;
   orders: MarketOrder[];

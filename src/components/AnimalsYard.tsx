@@ -1,22 +1,36 @@
 import React from 'react';
 import { Lock } from 'lucide-react';
 import {
+  ANIMAL_FEED_MAP,
   ANIMALS,
   getAnimalBuyCost,
+  getNextPenUpgradePlayerLevel,
   getPenDurationMs,
-  getPenFeedCost,
   getPenMaxCapacity,
   getPenUnlockCost,
+  getPenUnlockLevel,
+  getPenUpgradeCost,
   getPenYield,
   getSellPrice,
   makePenKey,
+  MAX_PEN_UPGRADE_LEVEL,
 } from '../game/catalog';
-import { AnimalId, AnimalPenState, FloatingFeedback, PenIndex, PenKey } from '../game/types';
-import { AnimalIllustrationSvg, ItemIcon } from './CropArt';
+import {
+  AnimalId,
+  AnimalPenState,
+  FeedId,
+  FloatingFeedback,
+  MillId,
+  PenIndex,
+  PenKey,
+} from '../game/types';
+import { AnimalIllustrationSvg, FeedBagIcon, ItemIcon } from './CropArt';
 
 interface AnimalsYardProps {
   animals: AnimalPenState[];
   unlockedPens: PenKey[];
+  penLevels: Partial<Record<PenKey, number>>;
+  feedInventory: Record<FeedId, number>;
   coins: number;
   level: number;
   basketLevel: number;
@@ -25,11 +39,15 @@ interface AnimalsYardProps {
   onCollectPen: (animalId: AnimalId, penIndex: PenIndex) => void;
   onBuyAnimal: (animalId: AnimalId, penIndex?: PenIndex) => void;
   onUnlockPen: (animalId: AnimalId, penIndex: PenIndex) => void;
+  onUpgradePen: (animalId: AnimalId, penIndex: PenIndex) => void;
+  onOpenMill: (millId: MillId) => void;
 }
 
 export function AnimalsYard({
   animals,
   unlockedPens,
+  penLevels,
+  feedInventory,
   coins,
   level,
   basketLevel,
@@ -38,8 +56,9 @@ export function AnimalsYard({
   onCollectPen,
   onBuyAnimal,
   onUnlockPen,
+  onUpgradePen,
+  onOpenMill,
 }: AnimalsYardProps) {
-  const maxCap = getPenMaxCapacity(level);
   const unlockedSet = new Set<PenKey>(unlockedPens);
 
   return (
@@ -50,8 +69,7 @@ export function AnimalsYard({
             کێڵگەی ئاژەڵەکان (٦ جۆر · ٢ قەفەز بۆ هەر جۆرێک)
           </h2>
           <p className="text-xs text-[#52614B] mt-0.5 tabular-nums">
-            توانای ئێستای هەر قەفەزێک لە ئاستی {level}:{' '}
-            <strong className="text-[#2E5221]">{maxCap} ئاژەڵ</strong> · لەگەڵ هەر ئاستێکی نوێ +١ ئاژەڵی تر جێگەی دەبێتەوە
+            هەر قەفەزێک بە <strong className="text-[#2E5221]">١ ئاژەڵ</strong> دەست پێ دەکات و هەر <strong className="text-[#2E5221]">٥ ئاست جارێک</strong> بەرزدەکرێتەوە (٥ جار · تا ٦ ئاژەڵ)
           </p>
         </div>
       </div>
@@ -61,7 +79,11 @@ export function AnimalsYard({
           const locked = level < def.unlockLevel;
           const sellValue = getSellPrice(def.productId, basketLevel);
           const totalOwned = animals.filter((a) => a.animalId === def.id).length;
+          const millDef = ANIMAL_FEED_MAP[def.id];
+          const feedStock = feedInventory[millDef.feedId] ?? 0;
 
+          const pen0Cap = getPenMaxCapacity(penLevels[makePenKey(def.id, 0)] ?? 0);
+          const pen1Cap = getPenMaxCapacity(penLevels[makePenKey(def.id, 1)] ?? 0);
           const penIndices: PenIndex[] = [0, 1];
           const anyReady = penIndices.some((pi) => {
             const grp = animals.filter((a) => a.animalId === def.id && a.penIndex === pi);
@@ -110,7 +132,7 @@ export function AnimalsYard({
 
                 {!locked && (
                   <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-lg bg-[#2B591E] border border-[#FFF8EA]/70 text-[#FFF8EA] text-[11px] font-display font-bold tabular-nums shadow">
-                    کۆی گشتی: {totalOwned} / {maxCap * 2}
+                    کۆی گشتی: {totalOwned} / {pen0Cap + pen1Cap}
                   </span>
                 )}
               </div>
@@ -137,10 +159,35 @@ export function AnimalsYard({
                   </span>
                 </div>
 
+                {/* Matching crafted feed status */}
+                <div className="flex items-center justify-between gap-2 text-[11px] bg-[#F2ECE0] border border-[#DBD0BA] rounded-lg px-2 py-1">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#3C2F1E] min-w-0 truncate">
+                    <FeedBagIcon feedId={millDef.feedId} className="w-5 h-5 shrink-0" />
+                    <span className="truncate">{millDef.feedName}: {feedStock}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenMill(millDef.id)}
+                    className="text-[11px] font-bold text-[#3E6B2E] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    ئامێر
+                  </button>
+                </div>
+
                 {/* Two independent pen slots per species */}
                 <div className="space-y-2.5">
                   {penIndices.map((penIndex) => {
                     const key = makePenKey(def.id, penIndex);
+                    const penUnlockLevel = getPenUnlockLevel(def.id, penIndex);
+                    const penLocked = level < penUnlockLevel;
+                    const penLvl = Math.max(
+                      0,
+                      Math.min(MAX_PEN_UPGRADE_LEVEL, penLevels[key] ?? 0)
+                    );
+                    const penCap = getPenMaxCapacity(penLvl);
+                    const isMaxPenLvl = penLvl >= MAX_PEN_UPGRADE_LEVEL;
+                    const nextUpgradePlayerLvl = getNextPenUpgradePlayerLevel(def.id, penIndex, penLvl);
+                    const upgradeCost = getPenUpgradeCost(def.id, penLvl);
                     const group = animals.filter(
                       (a) => a.animalId === def.id && a.penIndex === penIndex
                     );
@@ -148,9 +195,15 @@ export function AnimalsYard({
                     const isUnlocked = unlockedSet.has(key) || count > 0;
                     const unlockCost = getPenUnlockCost(def.id, penIndex);
                     const buyCost = getAnimalBuyCost(def.id, count);
-                    const isFull = count >= maxCap;
-                    const canAddAnimal = !locked && isUnlocked && !isFull && coins >= buyCost;
-                    const canUnlock = !locked && !isUnlocked && coins >= unlockCost;
+                    const isFull = count >= penCap;
+                    const canAddAnimal = !penLocked && isUnlocked && !isFull && coins >= buyCost;
+                    const canUnlock = !penLocked && !isUnlocked && coins >= unlockCost;
+                    const canUpgradePen =
+                      isUnlocked &&
+                      !isMaxPenLvl &&
+                      nextUpgradePlayerLvl !== null &&
+                      level >= nextUpgradePlayerLvl &&
+                      coins >= upgradeCost;
 
                     const lead = group[0];
                     const isFed = Boolean(lead?.fed);
@@ -164,9 +217,8 @@ export function AnimalsYard({
                       0,
                       Math.ceil((durationMs - (lead?.progressMs ?? 0)) / 1000)
                     );
-                    const feedCost = getPenFeedCost(def.id, Math.max(1, count));
-                    const canFeed = coins >= feedCost;
                     const yieldQty = getPenYield(Math.max(1, count));
+                    const millUnlocked = level >= millDef.unlockLevel;
 
                     const penLabel = penIndex === 0 ? 'قەفەزی ١' : 'قەفەزی ٢';
 
@@ -182,11 +234,27 @@ export function AnimalsYard({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-display font-bold text-[#2E3A24]">
-                            {penLabel}
+                          <span className="inline-flex items-center gap-1.5 font-display font-bold text-[#2E3A24] tabular-nums">
+                            <span>{isUnlocked ? `${penLabel} · ئاستی ${penLvl}/${MAX_PEN_UPGRADE_LEVEL}` : penLabel}</span>
+                            {isUnlocked && (
+                              <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                                {Array.from({ length: MAX_PEN_UPGRADE_LEVEL }).map((_, i) => (
+                                  <span
+                                    key={i}
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      i < penLvl ? 'bg-[#D1911E]' : 'bg-[#CFC6B2]'
+                                    }`}
+                                  />
+                                ))}
+                              </span>
+                            )}
                           </span>
                           <span className="font-bold text-[#4E5E46] tabular-nums">
-                            {isUnlocked ? `${count}/${maxCap} ${def.name}` : 'نەکراوەتەوە'}
+                            {isUnlocked
+                              ? `${count}/${penCap} ${def.name}`
+                              : penLocked
+                                ? `ئاستی ${penUnlockLevel}`
+                                : 'نەکراوەتەوە'}
                           </span>
                         </div>
 
@@ -196,16 +264,16 @@ export function AnimalsYard({
                             onClick={() => onUnlockPen(def.id, penIndex)}
                             disabled={!canUnlock}
                             className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-display font-bold tabular-nums whitespace-nowrap transition-colors ${
-                              locked
+                              penLocked
                                 ? 'bg-[#E3DDD0] text-[#7D7563] cursor-not-allowed'
                                 : canUnlock
                                   ? 'bg-[#3E6B2E] hover:bg-[#2E5221] text-white border-b-2 border-[#234018] cursor-pointer'
                                   : 'bg-[#E5DEC9] text-[#736A58] cursor-not-allowed'
                             }`}
                           >
-                            {locked
-                              ? `ئاستی ${def.unlockLevel} پێویستە`
-                              : `کردنەوەی ${penLabel} (+١ ${def.name}) · ${unlockCost} سکە`}
+                            {penLocked
+                              ? `ئاستی ${penUnlockLevel} پێویستە`
+                              : `کردنەوەی ${penLabel} (+١ ${def.name}) · ${unlockCost.toLocaleString('en-US')} سکە`}
                           </button>
                         ) : (
                           <>
@@ -238,18 +306,28 @@ export function AnimalsYard({
 
                             <div className="grid grid-cols-2 gap-1.5">
                               {count > 0 && !isFed ? (
-                                <button
-                                  type="button"
-                                  onClick={() => onFeedPen(def.id, penIndex)}
-                                  disabled={!canFeed}
-                                  className={`py-1.5 px-2 rounded-lg text-[11px] font-display font-bold tabular-nums whitespace-nowrap ${
-                                    canFeed
-                                      ? 'bg-[#D1911E] hover:bg-[#B87C14] text-white border-b-2 border-[#8A5A08] cursor-pointer'
-                                      : 'bg-[#E5DEC9] text-[#736A58] cursor-not-allowed'
-                                  }`}
-                                >
-                                  خواردن · {feedCost}
-                                </button>
+                                feedStock >= 1 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onFeedPen(def.id, penIndex)}
+                                    className="py-1.5 px-2 rounded-lg text-[11px] font-display font-bold tabular-nums whitespace-nowrap bg-[#3E7A34] hover:bg-[#2F6127] text-white border-b-2 border-[#20451A] cursor-pointer"
+                                  >
+                                    عەلەف (١ کیسە)
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenMill(millDef.id)}
+                                    disabled={!millUnlocked}
+                                    className={`py-1.5 px-2 rounded-lg text-[11px] font-display font-bold tabular-nums whitespace-nowrap ${
+                                      millUnlocked
+                                        ? 'bg-[#D1911E] hover:bg-[#B87C14] text-white border-b-2 border-[#8A5A08] cursor-pointer'
+                                        : 'bg-[#E5DEC9] text-[#736A58] cursor-not-allowed'
+                                    }`}
+                                  >
+                                    {millUnlocked ? 'عەلەف دروستبکە' : `ئامێر · ئاستی ${millDef.unlockLevel}`}
+                                  </button>
+                                )
                               ) : isReady ? (
                                 <button
                                   type="button"
@@ -281,10 +359,35 @@ export function AnimalsYard({
                                 }`}
                               >
                                 {isFull
-                                  ? `ئاستی ${level + 1} (+١)`
-                                  : `+١ ${def.name} · ${buyCost}`}
+                                  ? isMaxPenLvl
+                                    ? `پڕە (${penCap}/${penCap})`
+                                    : nextUpgradePlayerLvl !== null && level < nextUpgradePlayerLvl
+                                      ? `ئاستی ${nextUpgradePlayerLvl}`
+                                      : 'بەرزبکەرەوە'
+                                  : `+١ ${def.name} · ${buyCost.toLocaleString('en-US')}`}
                               </button>
                             </div>
+
+                            {isMaxPenLvl ? (
+                              <div className="w-full py-1 px-2 rounded-lg bg-[#E1EAD6] text-[#2E5221] text-[10px] font-display font-bold text-center tabular-nums">
+                                بەرزترین ئاست ({penCap} ئاژەڵ)
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onUpgradePen(def.id, penIndex)}
+                                disabled={!canUpgradePen}
+                                className={`w-full py-1.5 px-2 rounded-lg text-[11px] font-display font-bold tabular-nums whitespace-nowrap transition-colors ${
+                                  canUpgradePen
+                                    ? 'bg-[#D1911E] hover:bg-[#B87C14] text-white border-b-2 border-[#8A5A08] cursor-pointer'
+                                    : 'bg-[#E5DFD0] text-[#736A58] cursor-not-allowed'
+                                }`}
+                              >
+                                {nextUpgradePlayerLvl !== null && level < nextUpgradePlayerLvl
+                                  ? `بەرزکردنەوە (+١ جێگە) · ئاستی ${nextUpgradePlayerLvl}`
+                                  : `بەرزکردنەوەی قەفەز (+١ جێگە) · ${upgradeCost.toLocaleString('en-US')} سکە`}
+                              </button>
+                            )}
                           </>
                         )}
                       </div>

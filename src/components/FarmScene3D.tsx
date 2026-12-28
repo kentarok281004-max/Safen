@@ -3,12 +3,14 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  ANIMAL_FEED_MAP,
   ANIMAL_MAP,
   CROP_MAP,
+  FEED_MILL_MAP,
   getFieldGridSize,
-  getPenFeedCost,
   getPenMaxCapacity,
   getPenUnlockCost,
+  getPenUnlockLevel,
   getPenYield,
   makePenKey,
   UPGRADES,
@@ -20,6 +22,7 @@ import {
   buildCottage,
   buildCropMesh,
   buildDecoration,
+  buildFeedMillMesh,
   buildFeedTrough,
   buildFenceSegment,
   buildPenIconPost,
@@ -33,6 +36,7 @@ import {
   CameraPreset,
   DecorationKind,
   FarmSaveState,
+  MillId,
   PenIndex,
   PenKey,
   ToolMode,
@@ -72,7 +76,7 @@ function getFieldBounds(gridSize: number) {
 
 export function getPlotWorldPos(
   plotId: number,
-  gridSize = 8
+  gridSize = 3
 ): [number, number, number] {
   const row = Math.floor(plotId / gridSize);
   const col = plotId % gridSize;
@@ -137,14 +141,39 @@ function overheadPreset(
   };
 }
 
+export interface MillSlotLayout {
+  millId: MillId;
+  cx: number;
+  cz: number;
+}
+
+// Dedicated Feed Mill Yard far to the LEFT (-X) of the crop plots
+// Even at max 12x12 crop expansion (westEdge = -13.98), there is a wide grassy buffer!
+const MILL_YARD_CX = -22.2;
+const MILL_YARD_CZ = 2.4;
+const MILL_YARD_W = 8.4;
+const MILL_YARD_D = 10.6;
+
+export const MILL_SLOTS: MillSlotLayout[] = [
+  { millId: 'chicken_mill', cx: -24.1, cz: 0.0 },
+  { millId: 'sheep_goat_mill', cx: -20.3, cz: 0.0 },
+  { millId: 'pig_peacock_mill', cx: -24.1, cz: 4.8 },
+  { millId: 'cow_mill', cx: -20.3, cz: 4.8 },
+];
+
+export const MILL_SLOT_MAP: Record<MillId, MillSlotLayout> = Object.fromEntries(
+  MILL_SLOTS.map((s) => [s.millId, s])
+) as Record<MillId, MillSlotLayout>;
+
 const CAMERA_PRESETS: Record<
   CameraPreset,
   { pos: [number, number, number]; target: [number, number, number] }
 > = {
-  overview: overheadPreset(2.6, 2.0, 34),
+  overview: overheadPreset(0.4, 2.2, 39),
   fields: overheadPreset(-6.4, 1.4, 18),
   pasture: overheadPreset(11.75, 4.1, 25),
   market: overheadPreset(2.8, -5.8, 19),
+  mills: overheadPreset(MILL_YARD_CX, MILL_YARD_CZ, 20),
 };
 
 // Reusable scratch math objects (zero GC in render loop)
@@ -153,8 +182,8 @@ const _targetPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
 const _dummy = new THREE.Object3D();
 
-const _zenithDay = new THREE.Color(0x3f96e8);
-const _horizonDay = new THREE.Color(0xcff0ff);
+const _zenithDay = new THREE.Color(0x2d8ff5);
+const _horizonDay = new THREE.Color(0xcff4ff);
 const _zenithSunset = new THREE.Color(0x524b9e);
 const _horizonSunset = new THREE.Color(0xffb380);
 const _zenithNight = new THREE.Color(0x131d3d);
@@ -181,6 +210,8 @@ interface FarmScene3DProps {
     swipeMode?: 'plant' | 'harvest'
   ) => void;
   onPenClick: (animalId: AnimalId, penIndex: PenIndex, worldPos: [number, number, number]) => void;
+  onPenIconClick: (animalId: AnimalId, penIndex: PenIndex, worldPos: [number, number, number]) => void;
+  onMillClick: (millId: MillId, worldPos: [number, number, number]) => void;
   onBarnClick: () => void;
   onPlaceDecoration: (kind: DecorationKind, x: number, z: number, rotY: number) => void;
   onRemoveDecoration: (decId: string) => void;
@@ -196,6 +227,9 @@ interface FloatingLabelItem {
     | 'ready_crop'
     | 'ready_animal'
     | 'feed_animal'
+    | 'pen_icon'
+    | 'mill'
+    | 'ready_mill'
     | 'locked'
     | 'expand'
     | 'barn'
@@ -205,6 +239,7 @@ interface FloatingLabelItem {
   plotId?: number;
   animalId?: AnimalId;
   penIndex?: PenIndex;
+  millId?: MillId;
   arrowDir?: 'west' | 'south';
 }
 
@@ -212,6 +247,8 @@ type HoveredTarget =
   | null
   | { type: 'plot'; id: number }
   | { type: 'pen'; animalId: AnimalId; penIndex: PenIndex }
+  | { type: 'pen_icon'; animalId: AnimalId; penIndex: PenIndex }
+  | { type: 'mill'; millId: MillId }
   | { type: 'expand'; arrowDir: 'west' | 'south' }
   | { type: 'barn' };
 
@@ -248,6 +285,24 @@ interface BurstParticle {
   maxLife: number;
 }
 
+interface ShockRing {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+}
+
+interface SkyBird {
+  group: THREE.Group;
+  wingL: THREE.Mesh;
+  wingR: THREE.Mesh;
+  centerX: number;
+  centerZ: number;
+  radius: number;
+  speed: number;
+  phase: number;
+  height: number;
+}
+
 function buildGhibliCloud(): THREE.Group {
   const group = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ color: 0xfffdf7 });
@@ -280,6 +335,8 @@ export function FarmScene3D({
   popups,
   onPlotClick,
   onPenClick,
+  onPenIconClick,
+  onMillClick,
   onBarnClick,
   onPlaceDecoration,
   onRemoveDecoration,
@@ -299,6 +356,8 @@ export function FarmScene3D({
   const callbacksRef = useRef({
     onPlotClick,
     onPenClick,
+    onPenIconClick,
+    onMillClick,
     onBarnClick,
     onPlaceDecoration,
     onRemoveDecoration,
@@ -327,6 +386,8 @@ export function FarmScene3D({
     callbacksRef.current = {
       onPlotClick,
       onPenClick,
+      onPenIconClick,
+      onMillClick,
       onBarnClick,
       onPlaceDecoration,
       onRemoveDecoration,
@@ -335,6 +396,8 @@ export function FarmScene3D({
   }, [
     onPlotClick,
     onPenClick,
+    onPenIconClick,
+    onMillClick,
     onBarnClick,
     onPlaceDecoration,
     onRemoveDecoration,
@@ -382,7 +445,7 @@ export function FarmScene3D({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = 1.18;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -478,7 +541,7 @@ export function FarmScene3D({
     controls.enablePan = true;
     controls.enableZoom = true;
     controls.minDistance = 11;
-    controls.maxDistance = 42;
+    controls.maxDistance = 50;
     controls.minPolarAngle = HAY_DAY_POLAR;
     controls.maxPolarAngle = HAY_DAY_POLAR;
     controls.minAzimuthAngle = 0;
@@ -498,18 +561,18 @@ export function FarmScene3D({
       pendingCameraRef.current = null;
     });
 
-    // Bright anime daylight rig
-    const hemiLight = new THREE.HemisphereLight(0xe6f6ff, 0x76ab4e, 1.05);
+    // Bright vivid anime daylight rig
+    const hemiLight = new THREE.HemisphereLight(0xf0fbff, 0x7fd44a, 1.18);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff5d9, 1.65);
+    const sunLight = new THREE.DirectionalLight(0xfff7dc, 1.82);
     sunLight.position.set(16, 26, 14);
     sunLight.castShadow = !isSoftwareGl;
     sunLight.shadow.mapSize.set(2048, 2048);
-    sunLight.shadow.camera.left = -22;
-    sunLight.shadow.camera.right = 22;
-    sunLight.shadow.camera.top = 22;
-    sunLight.shadow.camera.bottom = -22;
+    sunLight.shadow.camera.left = -32;
+    sunLight.shadow.camera.right = 26;
+    sunLight.shadow.camera.top = 24;
+    sunLight.shadow.camera.bottom = -24;
     sunLight.shadow.camera.near = 4;
     sunLight.shadow.camera.far = 75;
     sunLight.shadow.bias = -0.0005;
@@ -576,13 +639,16 @@ export function FarmScene3D({
     grassInst.count = grassData.length;
     scene.add(grassInst);
 
-    // Outer storybook tree grove (widened around the 12-pen animal yard)
-    for (let i = 0; i < 24; i++) {
-      const ang = (i / 24) * Math.PI * 2 + 0.12;
+    // Outer storybook tree grove (widened around both the 12-pen animal yard and left feed mill yard)
+    for (let i = 0; i < 28; i++) {
+      const ang = (i / 28) * Math.PI * 2 + 0.12;
       if (Math.sin(ang) > 0.78 && Math.abs(Math.cos(ang)) < 0.45) continue;
-      const dist = 28 + (i % 3) * 3.0;
+      const dist = 33 + (i % 3) * 3.0;
+      const tx = Math.cos(ang) * dist;
+      const tz = Math.sin(ang) * dist;
+      if (tx < -17.0 && tz > -6.0 && tz < 11.0) continue;
       const tree = buildDecoration(i % 3 === 0 ? 'apple_tree' : 'pine_tree', textures, propRefs);
-      tree.position.set(Math.cos(ang) * dist, 0, Math.sin(ang) * dist);
+      tree.position.set(tx, 0, tz);
       tree.scale.setScalar(0.88 + (i % 5) * 0.1);
       tree.rotation.y = i * 1.1;
       scene.add(tree);
@@ -602,13 +668,16 @@ export function FarmScene3D({
       p.receiveShadow = true;
       scene.add(p);
     };
-    // Main farm road + top walkway
+    // Main farm road + top walkway connecting barn, fields, animals & feed mills
     addPathStrip(0.2, 2.2, 2.3, 21.0);
     addPathStrip(1.2, -4.4, 16.0, 2.2);
     // Dedicated Animal Yard inner walkways between the 6 species pairs
     addPathStrip(11.75, 4.1, 1.5, 14.5);
     addPathStrip(11.75, 1.65, 20.5, 1.0);
     addPathStrip(11.75, 6.55, 20.5, 1.0);
+    // Connecting northern side path leading safely to the left-side Feed Mill Yard (clear of west expansion arrow!)
+    addPathStrip(-13.8, -4.4, 17.5, 1.6);
+    addPathStrip(MILL_YARD_CX, -1.6, 1.6, 5.2);
 
     // Sparkling Anime Pond with Lily Pads, Pink Lotus & Pulsing Ripples! (Positioned north-east of pens)
     const pondBank = new THREE.Mesh(
@@ -686,12 +755,145 @@ export function FarmScene3D({
     scene.add(cottage);
 
     const scarecrow = buildScarecrow(textures);
-    scarecrow.position.set(-16.1, 0, -1.6);
+    scarecrow.position.set(-15.8, 0, -2.5);
     scarecrow.rotation.y = Math.PI / 2 - 0.2;
     scene.add(scarecrow);
 
+    // Dedicated Feed Mill Yard on the LEFT side (-X) far from crop plots
+    const millYardGroup = new THREE.Group();
+    millYardGroup.position.set(MILL_YARD_CX, 0, MILL_YARD_CZ);
+
+    // Cobblestone terrace pad + wooden edge curb
+    const millCurb = new THREE.Mesh(
+      new THREE.BoxGeometry(MILL_YARD_W + 0.45, 0.08, MILL_YARD_D + 0.45),
+      new THREE.MeshToonMaterial({ gradientMap: textures.toonRamp, color: 0x7d512c })
+    );
+    millCurb.position.y = 0.04;
+    millCurb.receiveShadow = true;
+    millYardGroup.add(millCurb);
+
+    const millPad = new THREE.Mesh(
+      new THREE.BoxGeometry(MILL_YARD_W, 0.1, MILL_YARD_D),
+      new THREE.MeshToonMaterial({
+        gradientMap: textures.toonRamp,
+        map: textures.stone,
+        color: 0xe6dfd1,
+      })
+    );
+    millPad.position.y = 0.05;
+    millPad.receiveShadow = true;
+    millYardGroup.add(millPad);
+
+    // Charming low timber perimeter fences around west, south, and back corners
+    const yhw = MILL_YARD_W / 2;
+    const yhd = MILL_YARD_D / 2;
+    [-yhd * 0.52, yhd * 0.52].forEach((fz) => {
+      const f = buildFenceSegment(textures, 4.6);
+      f.position.set(-yhw + 0.08, 0.06, fz);
+      f.rotation.y = Math.PI / 2;
+      millYardGroup.add(f);
+    });
+    [-yhw * 0.5, yhw * 0.5].forEach((fx) => {
+      const fSouth = buildFenceSegment(textures, 3.6);
+      fSouth.position.set(fx, 0.06, yhd - 0.08);
+      millYardGroup.add(fSouth);
+    });
+    [-2.5, 2.5].forEach((fx) => {
+      const fNorth = buildFenceSegment(textures, 2.6);
+      fNorth.position.set(fx, 0.06, -yhd + 0.08);
+      millYardGroup.add(fNorth);
+    });
+
+    // Decorative hay bales in the yard corner
+    const yardHay1 = buildDecoration('hay_bale', textures, propRefs);
+    yardHay1.position.set(-3.1, 0.1, 4.5);
+    yardHay1.rotation.y = 0.4;
+    yardHay1.scale.setScalar(0.82);
+    millYardGroup.add(yardHay1);
+
+    const yardLantern = buildDecoration('lantern', textures, propRefs);
+    yardLantern.position.set(3.65, 0.1, -4.6);
+    millYardGroup.add(yardLantern);
+
+    // Festive anime pennant arch at the Feed Mill Yard north entrance!
+    const archPostMat = new THREE.MeshToonMaterial({ gradientMap: textures.toonRamp, color: 0x7a4a24 });
+    [-1.4, 1.4].forEach((px) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.75, 8), archPostMat);
+      post.position.set(px, 1.42, -yhd + 0.08);
+      post.castShadow = true;
+      millYardGroup.add(post);
+    });
+    const crossbar = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.14, 0.14), archPostMat);
+    crossbar.position.set(0, 2.72, -yhd + 0.08);
+    millYardGroup.add(crossbar);
+    const millFlagCols = [0xff6b81, 0xffd84d, 0x56d97e, 0x5ec2ff, 0xff9f43, 0xc38cff];
+    for (let i = 0; i < 6; i++) {
+      const fl = new THREE.Mesh(
+        new THREE.ConeGeometry(0.18, 0.36, 3),
+        new THREE.MeshToonMaterial({ gradientMap: textures.toonRamp, color: millFlagCols[i] })
+      );
+      fl.rotation.x = Math.PI;
+      fl.position.set(-1.1 + i * 0.44, 2.48, -yhd + 0.08);
+      millYardGroup.add(fl);
+    }
+
+    scene.add(millYardGroup);
+
+    // 4 Interactive 3D Feed Mill Machines
+    const millPickTargets: THREE.Object3D[] = [];
+    const millVisuals = {} as Record<
+      MillId,
+      {
+        root: THREE.Group;
+        spinner: THREE.Object3D | null;
+        steam: THREE.Object3D | null;
+        grain: THREE.Object3D | null;
+        readyStar: THREE.Object3D | null;
+        highlightRing: THREE.Mesh;
+        popScale: number;
+      }
+    >;
+    const millHitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+    MILL_SLOTS.forEach((slot) => {
+      const mesh = buildFeedMillMesh(slot.millId, textures);
+      mesh.position.set(slot.cx, 0.1, slot.cz);
+      scene.add(mesh);
+
+      const highlightRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.48, 1.76, 28),
+        new THREE.MeshBasicMaterial({
+          color: 0xffdf59,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.9,
+        })
+      );
+      highlightRing.rotation.x = -Math.PI / 2;
+      highlightRing.position.set(slot.cx, 0.12, slot.cz);
+      highlightRing.visible = false;
+      scene.add(highlightRing);
+
+      const hitBox = new THREE.Mesh(new THREE.BoxGeometry(2.85, 3.1, 2.75), millHitMat);
+      hitBox.position.set(slot.cx, 1.55, slot.cz);
+      hitBox.userData = { interactType: 'mill', millId: slot.millId };
+      scene.add(hitBox);
+      millPickTargets.push(hitBox);
+
+      millVisuals[slot.millId] = {
+        root: mesh,
+        spinner: mesh.getObjectByName('millSpinner') ?? null,
+        steam: mesh.getObjectByName('millSteam') ?? null,
+        grain: mesh.getObjectByName('millGrain') ?? null,
+        readyStar: mesh.getObjectByName('millReadyStar') ?? null,
+        highlightRing,
+        popScale: 1,
+      };
+    });
+
     // Dedicated Animal Yard: 12 Fenced Pens (6 species × 2 pens each)
     const penPickTargets: THREE.Object3D[] = [];
+    const penIconPickTargets: THREE.Object3D[] = [];
     const penVisuals = {} as Record<
       PenKey,
       {
@@ -792,14 +994,29 @@ export function FarmScene3D({
       });
       penGroup.add(lockedGroup);
 
-      // Illustrated portrait medallion post at front-right corner (no persistent text!)
+      // Illustrated portrait medallion post at front-right corner — clickable for upgrade & buying animals!
       const iconUrl = ANIMAL_MAP[animalId].imageUrl;
       if (iconUrl) {
         const iconPost = buildPenIconPost(textures, iconUrl);
-        iconPost.scale.setScalar(0.88);
+        iconPost.scale.setScalar(0.95);
         iconPost.position.set(w * 0.43, 0, d * 0.5 + 0.08);
         iconPost.rotation.y = -0.18;
+        iconPost.traverse((child) => {
+          child.userData.interactType = 'pen_icon';
+          child.userData.animalId = animalId;
+          child.userData.penIndex = penIndex;
+        });
         penGroup.add(iconPost);
+
+        // Generous invisible hit sphere around the portrait medallion for easy tapping on mobile & desktop
+        const iconHit = new THREE.Mesh(
+          new THREE.SphereGeometry(0.78, 10, 10),
+          hitPlaneMat
+        );
+        iconHit.position.set(w * 0.43, 1.35, d * 0.5 + 0.14);
+        iconHit.userData = { interactType: 'pen_icon', animalId, penIndex };
+        penGroup.add(iconHit);
+        penIconPickTargets.push(iconHit, iconPost);
       }
 
       // Subtle hover/ready highlight ring
@@ -835,53 +1052,102 @@ export function FarmScene3D({
       };
     });
 
-    // 85 Floating Pink Sakura / Spring Blossom Petals!
-    const petalCount = 85;
-    const petalGeo = new THREE.PlaneGeometry(0.18, 0.12);
+    // 135 Floating Pink Sakura / Spring Blossom Petals covering mills, fields & animal yard!
+    const petalCount = 135;
+    const petalGeo = new THREE.PlaneGeometry(0.22, 0.14);
     const petalMat = new THREE.MeshBasicMaterial({
-      color: 0xffc2d6,
+      color: 0xffb8d4,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.9,
     });
     const petalMesh = new THREE.InstancedMesh(petalGeo, petalMat, petalCount);
     petalMesh.frustumCulled = false;
     const petalSeeds = Array.from({ length: petalCount }, (_, i) => ({
-      x: ((i * 13.7) % 34) - 17,
-      y: (i * 0.9) % 14 + 1,
-      z: ((i * 17.3) % 30) - 15,
+      x: ((i * 13.7) % 56) - 30,
+      y: ((i * 0.9) % 14) + 1.2,
+      z: ((i * 17.3) % 32) - 15,
       phase: i * 0.65,
-      speed: 0.9 + (i % 4) * 0.25,
+      speed: 0.95 + (i % 4) * 0.25,
     }));
     scene.add(petalMesh);
 
-    // 8 Fluttering Multi-Colored Anime Butterflies!
+    // 48 Golden Twinkling Spring Sparkle Motes floating gently across the sunlit farm!
+    const moteCount = 48;
+    const moteGeo = new THREE.OctahedronGeometry(0.11, 0);
+    const moteMat = new THREE.MeshBasicMaterial({
+      color: 0xfff08a,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const moteMesh = new THREE.InstancedMesh(moteGeo, moteMat, moteCount);
+    moteMesh.frustumCulled = false;
+    const moteSeeds = Array.from({ length: moteCount }, (_, i) => ({
+      x: ((i * 11.3) % 54) - 29,
+      y: 0.9 + (i % 6) * 0.85,
+      z: ((i * 7.9) % 28) - 13,
+      phase: i * 1.15,
+    }));
+    scene.add(moteMesh);
+
+    // 12 Fluttering Multi-Colored Anime Butterflies across mills, fields & animals!
     const butterflies: ButterflyActor[] = [];
-    const bfColors = [0xffd84a, 0xff80b5, 0x73d8ff, 0xff9f45, 0xca8cff];
-    for (let i = 0; i < 8; i++) {
+    const bfColors = [0xffde3b, 0xff70b0, 0x5cd6ff, 0xff9438, 0xc780ff, 0x72f295];
+    for (let i = 0; i < 12; i++) {
       const g = new THREE.Group();
       const wm = new THREE.MeshBasicMaterial({
         color: bfColors[i % bfColors.length],
         side: THREE.DoubleSide,
       });
-      const wingL = new THREE.Mesh(new THREE.CircleGeometry(0.18, 6), wm);
-      wingL.position.x = -0.1;
+      const wingL = new THREE.Mesh(new THREE.CircleGeometry(0.22, 6), wm);
+      wingL.position.x = -0.12;
       wingL.rotation.x = Math.PI / 2;
-      const wingR = new THREE.Mesh(new THREE.CircleGeometry(0.18, 6), wm);
-      wingR.position.x = 0.1;
+      const wingR = new THREE.Mesh(new THREE.CircleGeometry(0.22, 6), wm);
+      wingR.position.x = 0.12;
       wingR.rotation.x = Math.PI / 2;
       g.add(wingL, wingR);
       scene.add(g);
+      const zone = i % 3;
       butterflies.push({
         group: g,
         wingL,
         wingR,
-        centerX: i % 2 === 0 ? -5.5 + (i % 3) * 1.8 : 6.5 + (i % 3) * 1.2,
-        centerZ: i % 2 === 0 ? 0.5 + (i % 2) * 3 : 1.5 - (i % 2) * 3,
-        radius: 1.4 + (i % 3) * 0.7,
-        speed: 0.8 + (i % 4) * 0.22,
+        centerX:
+          zone === 0
+            ? -22.2 + ((i % 4) - 1.5) * 1.8
+            : zone === 1
+              ? -6.5 + ((i % 4) - 1.5) * 2.2
+              : 10.5 + ((i % 4) - 1.5) * 3.2,
+        centerZ: zone === 0 ? 2.2 + (i % 2) * 2.2 : zone === 1 ? 1.0 + (i % 2) * 2.8 : 2.5 - (i % 2) * 3.5,
+        radius: 1.5 + (i % 3) * 0.75,
+        speed: 0.9 + (i % 4) * 0.24,
         phase: i * 1.3,
-        height: 1.4 + (i % 3) * 0.45,
+        height: 1.55 + (i % 3) * 0.5,
+      });
+    }
+
+    // 5 Soaring Anime White Sky Birds gliding gracefully overhead!
+    const skyBirds: SkyBird[] = [];
+    const birdMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    for (let i = 0; i < 5; i++) {
+      const bg = new THREE.Group();
+      const wingGeo = new THREE.PlaneGeometry(0.85, 0.26);
+      wingGeo.translate(-0.42, 0, 0);
+      const wL = new THREE.Mesh(wingGeo, birdMat);
+      const wR = new THREE.Mesh(wingGeo, birdMat);
+      wR.scale.x = -1;
+      bg.add(wL, wR);
+      scene.add(bg);
+      skyBirds.push({
+        group: bg,
+        wingL: wL,
+        wingR: wR,
+        centerX: -12 + i * 7,
+        centerZ: -4 + (i % 2) * 6,
+        radius: 14 + i * 2.6,
+        speed: 0.28 + (i % 3) * 0.06,
+        phase: i * 1.4,
+        height: 15.5 + (i % 3) * 2.2,
       });
     }
 
@@ -904,34 +1170,47 @@ export function FarmScene3D({
     }));
     scene.add(rainMesh);
 
-    // Magical 3D burst particles triggered on plant/water/harvest/animal collect!
+    // Magical 3D anime burst particles + expanding ring shockwave on every action!
     const burstParticles: BurstParticle[] = [];
-    const burstGeo = new THREE.OctahedronGeometry(0.14, 0);
+    const shockRings: ShockRing[] = [];
+    const burstGeo = new THREE.OctahedronGeometry(0.18, 0);
+    const shockGeo = new THREE.RingGeometry(0.38, 0.56, 22);
     const spawnBurst = (wx: number, wy: number, wz: number, tone: WorldPopup['tone']) => {
       const col =
         tone === 'gold'
-          ? 0xffe159
+          ? 0xffe44d
           : tone === 'water'
-            ? 0x6dd9ff
+            ? 0x6ce0ff
             : tone === 'green'
-              ? 0x7ef279
+              ? 0x7eff6e
               : 0xffffff;
       const mat = new THREE.MeshBasicMaterial({ color: col });
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 14; i++) {
         const m = new THREE.Mesh(burstGeo, mat);
         m.position.set(wx, wy, wz);
         scene.add(m);
-        const ang = (i / 10) * Math.PI * 2 + Math.random() * 0.4;
-        const spd = 1.6 + Math.random() * 2.0;
+        const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.35;
+        const spd = 2.0 + Math.random() * 2.6;
         burstParticles.push({
           mesh: m,
           vx: Math.cos(ang) * spd,
-          vy: 2.8 + Math.random() * 2.2,
+          vy: 3.3 + Math.random() * 2.6,
           vz: Math.sin(ang) * spd,
           life: 0,
-          maxLife: 0.65 + Math.random() * 0.25,
+          maxLife: 0.72 + Math.random() * 0.28,
         });
       }
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: col,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const ring = new THREE.Mesh(shockGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(wx, Math.max(0.24, wy - 0.55), wz);
+      scene.add(ring);
+      shockRings.push({ mesh: ring, life: 0, maxLife: 0.48 });
     };
 
     // Dynamic Compact Happy Farm (مەزرەعە سەعیدە) Grid: 8x8 -> 9x9 -> 10x10
@@ -988,7 +1267,7 @@ export function FarmScene3D({
     let currentCellScale = 1;
 
     const getCurGridSize = (plotCount: number) =>
-      Math.max(8, Math.round(Math.sqrt(plotCount)) || 8);
+      Math.max(3, Math.round(Math.sqrt(plotCount)) || 3);
 
     const hoverRingMat = new THREE.MeshBasicMaterial({
       color: 0xffe875,
@@ -1425,13 +1704,18 @@ export function FarmScene3D({
       updatePointer(e);
       raycaster.setFromCamera(pointer, camera);
 
-      // Do not hijack clicks on expansion arrows or animal pens
+      // Do not hijack clicks on expansion arrows, animal pens, or feed mills
       const expandHits = raycaster.intersectObjects(
         expandPickTargets.filter((t) => t.parent?.visible),
         false
       );
       if (expandHits.length > 0) return;
 
+      const millHits = raycaster.intersectObjects(millPickTargets, false);
+      if (millHits.length > 0) return;
+
+      const iconHits = raycaster.intersectObjects(penIconPickTargets, true);
+      if (iconHits.length > 0) return;
       const penHits = raycaster.intersectObjects([...animalPickTargets, ...penPickTargets], true);
       if (penHits.length > 0) return;
 
@@ -1540,6 +1824,25 @@ export function FarmScene3D({
         return;
       }
 
+      const millHits = raycaster.intersectObjects(millPickTargets, false);
+      if (millHits.length > 0) {
+        const millId = millHits[0].object.userData.millId as MillId | undefined;
+        hoveredTarget = millId ? { type: 'mill', millId } : null;
+        hoverRing.visible = false;
+        renderer.domElement.style.cursor = 'pointer';
+        return;
+      }
+
+      const iconHits = raycaster.intersectObjects(penIconPickTargets, true);
+      if (iconHits.length > 0) {
+        const animalId = iconHits[0].object.userData.animalId as AnimalId | undefined;
+        const penIndex = (iconHits[0].object.userData.penIndex as PenIndex | undefined) ?? 0;
+        hoveredTarget = animalId ? { type: 'pen_icon', animalId, penIndex } : null;
+        hoverRing.visible = false;
+        renderer.domElement.style.cursor = 'pointer';
+        return;
+      }
+
       const penHits = raycaster.intersectObjects([...animalPickTargets, ...penPickTargets], true);
       if (penHits.length > 0) {
         const animalId = penHits[0].object.userData.animalId as AnimalId | undefined;
@@ -1628,6 +1931,33 @@ export function FarmScene3D({
           hoveredTarget = { type: 'expand', arrowDir: dir };
         }
         return;
+      }
+
+      const millHits = raycaster.intersectObjects(millPickTargets, false);
+      if (millHits.length > 0) {
+        selectedLockedPlotId = null;
+        selectedExpandArrow = null;
+        const millId = millHits[0].object.userData.millId as MillId | undefined;
+        if (millId) {
+          const mv = millVisuals[millId];
+          if (mv) mv.popScale = 1.12;
+          const slot = MILL_SLOT_MAP[millId];
+          callbacksRef.current.onMillClick(millId, [slot.cx, 2.2, slot.cz]);
+          return;
+        }
+      }
+
+      const iconHits = raycaster.intersectObjects(penIconPickTargets, true);
+      if (iconHits.length > 0) {
+        selectedLockedPlotId = null;
+        selectedExpandArrow = null;
+        const animalId = iconHits[0].object.userData.animalId as AnimalId | undefined;
+        const penIndex = (iconHits[0].object.userData.penIndex as PenIndex | undefined) ?? 0;
+        if (animalId) {
+          const layout = PEN_SLOT_MAP[makePenKey(animalId, penIndex)];
+          callbacksRef.current.onPenIconClick(animalId, penIndex, [layout.cx, 1.8, layout.cz]);
+          return;
+        }
       }
 
       const penHits = raycaster.intersectObjects([...animalPickTargets, ...penPickTargets], true);
@@ -1782,18 +2112,18 @@ export function FarmScene3D({
           pendingCameraRef.current = null;
         }
       }
-      controls.target.x = THREE.MathUtils.clamp(controls.target.x, -16.5, 22.5);
+      controls.target.x = THREE.MathUtils.clamp(controls.target.x, -28.0, 22.5);
       controls.target.y = 0;
       controls.target.z = THREE.MathUtils.clamp(controls.target.z, -11, 13.5);
       controls.update();
 
-      // Always bright, lush, eternal anime spring!
+      // Always bright, vivid, eternal anime spring!
       const isRainy = false;
       skyUniforms.uZenith.value.copy(_zenithDay);
       skyUniforms.uHorizon.value.copy(_horizonDay);
-      sunLight.intensity = 1.65;
-      sunLight.color.setHex(0xfff5d9);
-      hemiLight.intensity = 1.05;
+      sunLight.intensity = 1.82;
+      sunLight.color.setHex(0xfff7dc);
+      hemiLight.intensity = 1.18;
       _fogCol.copy(_horizonDay);
       (scene.fog as THREE.FogExp2).color.copy(_fogCol);
       (scene.background as THREE.Color).copy(_fogCol);
@@ -1827,57 +2157,90 @@ export function FarmScene3D({
       }
       grassInst.instanceMatrix.needsUpdate = true;
 
-      // Animate drifting pink sakura petals
+      // Animate drifting pink sakura petals across the entire world
       for (let i = 0; i < petalCount; i++) {
         const ps = petalSeeds[i];
-        ps.y -= dt * ps.speed * 0.65;
-        ps.x += Math.sin(elapsed * 1.1 + ps.phase) * dt * 0.75 + dt * 0.45;
-        if (ps.y < 0.1) ps.y = 13 + (i % 4);
-        if (ps.x > 18) ps.x = -18;
+        ps.y -= dt * ps.speed * 0.72;
+        ps.x += Math.sin(elapsed * 1.2 + ps.phase) * dt * 0.9 + dt * 0.52;
+        if (ps.y < 0.1) ps.y = 13.5 + (i % 4);
+        if (ps.x > 26) ps.x = -30;
         _dummy.position.set(ps.x, ps.y, ps.z);
-        _dummy.rotation.set(elapsed * 2 + ps.phase, elapsed * 1.4, ps.phase);
+        _dummy.rotation.set(elapsed * 2.4 + ps.phase, elapsed * 1.7, ps.phase);
         _dummy.scale.setScalar(1);
         _dummy.updateMatrix();
         petalMesh.setMatrixAt(i, _dummy.matrix);
       }
       petalMesh.instanceMatrix.needsUpdate = true;
 
+      // Animate twinkling golden spring sparkles
+      for (let i = 0; i < moteCount; i++) {
+        const ms = moteSeeds[i];
+        const tw = 0.55 + Math.sin(elapsed * 3.4 + ms.phase) * 0.45;
+        _dummy.position.set(
+          ms.x + Math.sin(elapsed * 0.65 + ms.phase) * 0.35,
+          ms.y + Math.sin(elapsed * 1.15 + ms.phase) * 0.32,
+          ms.z + Math.cos(elapsed * 0.6 + ms.phase) * 0.35
+        );
+        _dummy.rotation.set(elapsed * 1.6 + ms.phase, elapsed * 2.1, 0);
+        _dummy.scale.setScalar(0.35 + tw * 0.95);
+        _dummy.updateMatrix();
+        moteMesh.setMatrixAt(i, _dummy.matrix);
+      }
+      moteMesh.instanceMatrix.needsUpdate = true;
+
       // Animate fluttering butterflies
       for (const bf of butterflies) {
         const a = elapsed * bf.speed + bf.phase;
         bf.group.position.set(
           bf.centerX + Math.cos(a) * bf.radius,
-          bf.height + Math.sin(a * 2.5) * 0.25,
-          bf.centerZ + Math.sin(a * 1.5) * bf.radius * 0.7
+          bf.height + Math.sin(a * 2.8) * 0.3,
+          bf.centerZ + Math.sin(a * 1.5) * bf.radius * 0.72
         );
         bf.group.rotation.y = -a;
-        const flap = Math.sin(elapsed * 16 + bf.phase) * 0.78;
+        const flap = Math.sin(elapsed * 18 + bf.phase) * 0.85;
         bf.wingL.rotation.y = flap;
         bf.wingR.rotation.y = -flap;
       }
 
+      // Animate soaring sky birds
+      for (const sb of skyBirds) {
+        const a = elapsed * sb.speed + sb.phase;
+        sb.group.position.set(
+          sb.centerX + Math.cos(a) * sb.radius,
+          sb.height + Math.sin(a * 2.0) * 0.8,
+          sb.centerZ + Math.sin(a) * sb.radius * 0.58
+        );
+        sb.group.rotation.y = -a;
+        const flap = Math.sin(elapsed * 6.5 + sb.phase) * 0.52;
+        sb.wingL.rotation.z = flap;
+        sb.wingR.rotation.z = -flap;
+      }
+
+      // Gentle playful breeze sway on scarecrow
+      scarecrow.rotation.z = Math.sin(elapsed * 1.9) * 0.05;
+
       // Animate pond caustic ripples
-      const r1 = (elapsed * 0.55) % 1;
-      rippleRing1.scale.setScalar(0.5 + r1 * 1.9);
-      (rippleRing1.material as THREE.MeshBasicMaterial).opacity = (1 - r1) * 0.6;
-      const r2 = (elapsed * 0.55 + 0.5) % 1;
-      rippleRing2.scale.setScalar(0.4 + r2 * 1.7);
-      (rippleRing2.material as THREE.MeshBasicMaterial).opacity = (1 - r2) * 0.5;
+      const r1 = (elapsed * 0.6) % 1;
+      rippleRing1.scale.setScalar(0.5 + r1 * 2.0);
+      (rippleRing1.material as THREE.MeshBasicMaterial).opacity = (1 - r1) * 0.68;
+      const r2 = (elapsed * 0.6 + 0.5) % 1;
+      rippleRing2.scale.setScalar(0.4 + r2 * 1.8);
+      (rippleRing2.material as THREE.MeshBasicMaterial).opacity = (1 - r2) * 0.58;
 
       // Windmill sails, barn weathervane & chimney smoke
-      const breezeSpeed = isRainy ? 2.4 : 1.55 + Math.sin(elapsed * 0.7) * 0.28;
+      const breezeSpeed = isRainy ? 2.4 : 1.8 + Math.sin(elapsed * 0.8) * 0.35;
       propRefs.windmillSails.forEach((sail) => {
         sail.rotation.z -= dt * breezeSpeed;
       });
       propRefs.weatherVanes?.forEach((vane) => {
-        vane.rotation.y = Math.sin(elapsed * 0.85) * 0.48;
+        vane.rotation.y = Math.sin(elapsed * 0.95) * 0.55;
       });
       propRefs.smokePuffs.forEach((puff) => {
-        const p = (elapsed * 0.62 + (puff.userData.phase as number)) % 2.8;
-        puff.position.y = (puff.userData.baseY as number) + p * 0.8;
-        puff.position.x = -0.98 + Math.sin(p * 2.2) * 0.14;
-        puff.scale.setScalar(0.7 + p * 0.52);
-        (puff.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.7 * (1 - p / 2.8));
+        const p = (elapsed * 0.68 + (puff.userData.phase as number)) % 2.8;
+        puff.position.y = (puff.userData.baseY as number) + p * 0.88;
+        puff.position.x = -0.98 + Math.sin(p * 2.4) * 0.16;
+        puff.scale.setScalar(0.72 + p * 0.56);
+        (puff.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.78 * (1 - p / 2.8));
       });
 
       // Rain
@@ -1909,10 +2272,24 @@ export function FarmScene3D({
         bp.mesh.position.x += bp.vx * dt;
         bp.mesh.position.y += bp.vy * dt;
         bp.mesh.position.z += bp.vz * dt;
-        bp.mesh.rotation.x += dt * 7;
-        bp.mesh.rotation.y += dt * 6;
-        const sc = Math.max(0.01, 1 - bp.life / bp.maxLife);
+        bp.mesh.rotation.x += dt * 9;
+        bp.mesh.rotation.y += dt * 8;
+        const sc = Math.max(0.01, 1.15 - bp.life / bp.maxLife);
         bp.mesh.scale.setScalar(sc);
+      }
+
+      // Expanding anime shockwave rings
+      for (let i = shockRings.length - 1; i >= 0; i--) {
+        const sr = shockRings[i];
+        sr.life += dt;
+        if (sr.life >= sr.maxLife) {
+          scene.remove(sr.mesh);
+          shockRings.splice(i, 1);
+          continue;
+        }
+        const t = sr.life / sr.maxLife;
+        sr.mesh.scale.setScalar(0.8 + t * 2.8);
+        (sr.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.9;
       }
 
       // Sync dynamic Happy Farm grid (8x8 -> 12x12) with juicy pop-in bounce!
@@ -1981,11 +2358,15 @@ export function FarmScene3D({
             pv.popScale = 0.25;
           }
           pv.popScale = THREE.MathUtils.damp(pv.popScale, 1, 9.5, dt);
-          const readyPulse = isReady ? 1 + Math.sin(elapsed * 5.0 + pv.id) * 0.06 : 1;
-          pv.cropAnchor.scale.setScalar(
-            BASE_CROP_SCALE * currentCellScale * pv.popScale * readyPulse
+          const readyPulse = isReady ? 1 + Math.sin(elapsed * 5.6 + pv.id) * 0.085 : 1;
+          const stretchY = isReady ? 1 + Math.sin(elapsed * 5.6 + pv.id) * 0.065 : 1;
+          const baseSc = BASE_CROP_SCALE * currentCellScale * pv.popScale;
+          pv.cropAnchor.scale.set(
+            baseSc * readyPulse,
+            baseSc * readyPulse * stretchY,
+            baseSc * readyPulse
           );
-          pv.cropAnchor.rotation.z = Math.sin(elapsed * 2.4 + pv.id * 0.7) * 0.055;
+          pv.cropAnchor.rotation.z = Math.sin(elapsed * 2.8 + pv.id * 0.7) * (isReady ? 0.09 : 0.055);
         }
       }
 
@@ -2020,6 +2401,66 @@ export function FarmScene3D({
         }
       });
 
+      // Animate the 4 Feed Mill Machines with juicy anime squash-and-stretch chugging,
+      // dancing hopper grain, puffing white steam, fast gear spin & golden ready star!
+      MILL_SLOTS.forEach((slot, idx) => {
+        const mv = millVisuals[slot.millId];
+        const mDef = FEED_MILL_MAP[slot.millId];
+        const mLocked = s.level < mDef.unlockLevel;
+        const mState = s.feedMills.find((m) => m.millId === slot.millId);
+        const isCrafting = Boolean(mState?.crafting);
+        const isReady = (mState?.readyCount ?? 0) > 0;
+        const isHovered = hoveredTarget?.type === 'mill' && hoveredTarget.millId === slot.millId;
+
+        if (mv.spinner) {
+          mv.spinner.rotation.x += dt * (mLocked ? 0 : isCrafting ? 7.2 : 0.45);
+        }
+        if (mv.grain) {
+          const gw = isCrafting ? 1 + Math.sin(elapsed * 12 + idx) * 0.14 : 1;
+          mv.grain.scale.set(gw, 0.42 * (isCrafting ? 1 + Math.cos(elapsed * 12 + idx) * 0.35 : 1), gw);
+        }
+        if (mv.steam) {
+          mv.steam.visible = isCrafting;
+          if (isCrafting) {
+            mv.steam.children.forEach((puff) => {
+              const phase = (elapsed * 1.7 + (puff.userData.phase as number)) % 2.1;
+              puff.position.y = (puff.userData.baseY as number) + phase * 0.7;
+              puff.position.x = -0.76 + Math.sin(phase * 3.5 + idx) * 0.14;
+              puff.scale.setScalar(0.68 + phase * 0.56);
+            });
+          }
+        }
+        if (mv.readyStar) {
+          mv.readyStar.visible = isReady;
+          if (isReady) {
+            mv.readyStar.position.y = 3.52 + Math.sin(elapsed * 4.5 + idx) * 0.22;
+            mv.readyStar.rotation.y += dt * 3.2;
+            const ss = 1 + Math.sin(elapsed * 6 + idx) * 0.12;
+            mv.readyStar.scale.setScalar(ss);
+          }
+        }
+
+        mv.popScale = THREE.MathUtils.damp(mv.popScale, 1, 9.5, dt);
+        const chugY = isCrafting ? 1 + Math.sin(elapsed * 13 + idx * 1.1) * 0.045 : isReady ? 1 + Math.sin(elapsed * 4.8 + idx) * 0.032 : 1;
+        const chugXZ = isCrafting ? 1 - Math.sin(elapsed * 13 + idx * 1.1) * 0.035 : isReady ? 1 - Math.sin(elapsed * 4.8 + idx) * 0.022 : 1;
+        mv.root.scale.set(mv.popScale * chugXZ, mv.popScale * chugY, mv.popScale * chugXZ);
+        mv.root.position.y = 0.1 + (isCrafting ? Math.abs(Math.sin(elapsed * 13 + idx * 1.1)) * 0.06 : 0);
+
+        mv.highlightRing.visible = isHovered || isReady || isCrafting;
+        if (mv.highlightRing.visible) {
+          (mv.highlightRing.material as THREE.MeshBasicMaterial).color.setHex(
+            isReady ? 0xffe042 : isCrafting ? 0x7eff6e : 0xffffff
+          );
+          if (isReady) {
+            mv.highlightRing.scale.setScalar(1 + Math.sin(elapsed * 5.8) * 0.09);
+          } else if (isCrafting) {
+            mv.highlightRing.scale.setScalar(1 + Math.sin(elapsed * 7.2) * 0.05);
+          } else {
+            mv.highlightRing.scale.setScalar(1);
+          }
+        }
+      });
+
       // Lively roaming anime animals strictly inside their own fenced pen!
       animalActors.forEach((actor) => {
         const pen = s.animals.find((a) => a.instanceId === actor.instanceId);
@@ -2050,14 +2491,18 @@ export function FarmScene3D({
           actor.mesh.position.x += (dx / d) * speed * dt;
           actor.mesh.position.z += (dz / d) * speed * dt;
           actor.mesh.rotation.y = Math.atan2(dx, dz);
-          actor.hopPhase += dt * 9.0;
-          actor.mesh.position.y = Math.abs(Math.sin(actor.hopPhase)) * 0.09;
-          actor.mesh.rotation.z = Math.sin(actor.hopPhase) * 0.05;
+          actor.hopPhase += dt * 10.5;
+          const hop = Math.abs(Math.sin(actor.hopPhase));
+          actor.mesh.position.y = hop * 0.13;
+          actor.mesh.rotation.z = Math.sin(actor.hopPhase) * 0.065;
+          actor.mesh.scale.set(1 - hop * 0.07, 1 + hop * 0.09, 1 - hop * 0.07);
         } else {
-          const happyAmp = pen?.fed ? 0.055 : 0.022;
-          const happySpd = pen?.fed ? 4.2 : 2.0;
-          actor.mesh.position.y = Math.abs(Math.sin(elapsed * happySpd + actor.hopPhase)) * happyAmp;
-          actor.mesh.rotation.z = Math.sin(elapsed * happySpd * 0.5 + actor.hopPhase) * (pen?.fed ? 0.03 : 0.01);
+          const happyAmp = pen?.fed ? 0.07 : 0.032;
+          const happySpd = pen?.fed ? 4.8 : 2.3;
+          const bob = Math.abs(Math.sin(elapsed * happySpd + actor.hopPhase));
+          actor.mesh.position.y = bob * happyAmp;
+          actor.mesh.rotation.z = Math.sin(elapsed * happySpd * 0.5 + actor.hopPhase) * (pen?.fed ? 0.045 : 0.015);
+          actor.mesh.scale.set(1 - bob * 0.04, 1 + bob * 0.055, 1 - bob * 0.04);
           actor.waitTimer -= dt;
           if (actor.waitTimer <= 0) {
             actor.goalX = layout.cx + (Math.random() - 0.5) * (layout.w - 1.4);
@@ -2165,6 +2610,23 @@ export function FarmScene3D({
                 }
               }
             }
+          } else if (activeTarget.type === 'pen_icon') {
+            const { animalId, penIndex } = activeTarget;
+            const pk = makePenKey(animalId, penIndex);
+            const layout = PEN_SLOT_MAP[pk];
+            const def = ANIMAL_MAP[animalId];
+            const pt = project(layout.cx + layout.w * 0.43, 2.25, layout.cz + layout.d * 0.5 + 0.08);
+            if (pt) {
+              items.push({
+                key: `pen_icon_${pk}`,
+                x: pt.x,
+                y: pt.y,
+                text: `بەرزکردنەوە و کڕینی ${def.name}`,
+                kind: 'pen_icon',
+                animalId,
+                penIndex,
+              });
+            }
           } else if (activeTarget.type === 'pen') {
             const { animalId, penIndex } = activeTarget;
             const pk = makePenKey(animalId, penIndex);
@@ -2175,20 +2637,21 @@ export function FarmScene3D({
             );
             const count = groupAnimals.length;
             const isUnlocked = s.unlockedPens.includes(pk) || count > 0;
-            const maxCap = getPenMaxCapacity(s.level);
+            const maxCap = getPenMaxCapacity(s.penLevels[pk] ?? 0);
             const pt = project(layout.cx, 2.0, layout.cz);
             if (pt) {
               if (!isUnlocked) {
                 const unlockCost = getPenUnlockCost(animalId, penIndex);
+                const penReqLvl = getPenUnlockLevel(animalId, penIndex);
                 const penNum = penIndex === 0 ? '١' : '٢';
                 items.push({
                   key: `pen_buy_${pk}`,
                   x: pt.x,
                   y: pt.y,
                   text:
-                    s.level < def.unlockLevel
-                      ? `${def.penName} ${penNum} · ئاستی ${def.unlockLevel}`
-                      : `کردنەوەی ${def.penName} ${penNum} · ${unlockCost} سکە`,
+                    s.level < penReqLvl
+                      ? `${def.penName} ${penNum} · ئاستی ${penReqLvl}`
+                      : `کردنەوەی ${def.penName} ${penNum} · ${unlockCost.toLocaleString('en-US')} سکە`,
                   kind: 'feed_animal',
                   animalId,
                   penIndex,
@@ -2204,12 +2667,15 @@ export function FarmScene3D({
               } else {
                 const lead = groupAnimals[0];
                 if (!lead.fed) {
-                  const feedCost = getPenFeedCost(animalId, count);
+                  const feedDef = ANIMAL_FEED_MAP[animalId];
+                  const hasFeed = (s.feedInventory[feedDef.feedId] ?? 0) >= 1;
                   items.push({
                     key: `pen_feed_${pk}`,
                     x: pt.x,
                     y: pt.y,
-                    text: `خواردن بدە (${count}/${maxCap}) · ${feedCost} سکە`,
+                    text: hasFeed
+                      ? `عەلەف بدە (${count}/${maxCap}) · ١ کیسە`
+                      : `عەلەف نییە · ${feedDef.name}`,
                     kind: 'feed_animal',
                     animalId,
                     penIndex,
@@ -2235,6 +2701,54 @@ export function FarmScene3D({
                     kind: 'info',
                   });
                 }
+              }
+            }
+          } else if (activeTarget.type === 'mill') {
+            const def = FEED_MILL_MAP[activeTarget.millId];
+            const slot = MILL_SLOT_MAP[activeTarget.millId];
+            const mState = s.feedMills.find((m) => m.millId === activeTarget.millId);
+            const pt = project(slot.cx, 3.35, slot.cz);
+            if (pt && def) {
+              if (s.level < def.unlockLevel) {
+                items.push({
+                  key: `mill_locked_${def.id}`,
+                  x: pt.x,
+                  y: pt.y,
+                  text: `${def.name} · ئاستی ${def.unlockLevel}`,
+                  kind: 'info',
+                  millId: def.id,
+                });
+              } else if ((mState?.readyCount ?? 0) > 0) {
+                items.push({
+                  key: `mill_ready_${def.id}`,
+                  x: pt.x,
+                  y: pt.y,
+                  text: `وەرگرتن · +${mState?.readyCount} ${def.feedName}`,
+                  kind: 'ready_mill',
+                  millId: def.id,
+                });
+              } else if (mState?.crafting) {
+                const left = Math.max(
+                  1,
+                  Math.ceil((mState.durationMs - mState.progressMs) / 1000)
+                );
+                items.push({
+                  key: `mill_craft_${def.id}`,
+                  x: pt.x,
+                  y: pt.y,
+                  text: `${def.name} · ${left} چرکە`,
+                  kind: 'mill',
+                  millId: def.id,
+                });
+              } else {
+                items.push({
+                  key: `mill_${def.id}`,
+                  x: pt.x,
+                  y: pt.y,
+                  text: `${def.name}`,
+                  kind: 'mill',
+                  millId: def.id,
+                });
               }
             }
           }
@@ -2297,8 +2811,10 @@ export function FarmScene3D({
         const ageNow = Date.now();
         for (const pop of popupsRef.current) {
           const age = (ageNow - pop.createdAt) / 1000;
-          if (age < 1.15) {
-            const pt = project(pop.worldX, pop.worldY + age * 1.45, pop.worldZ);
+          const maxAge = pop.tone === 'warn' ? 2.55 : 1.15;
+          if (age < maxAge) {
+            const lift = pop.tone === 'warn' ? Math.min(age * 0.9, 0.55) : age * 1.45;
+            const pt = project(pop.worldX, pop.worldY + lift, pop.worldZ);
             if (pt) {
               items.push({
                 key: pop.id,
@@ -2382,7 +2898,7 @@ export function FarmScene3D({
                 type="button"
                 onClick={() => {
                   if (lbl.plotId !== undefined) {
-                    onPlotClick(lbl.plotId, getPlotWorldPos(lbl.plotId, Math.max(8, Math.round(Math.sqrt(state.plots.length)) || 8)));
+                    onPlotClick(lbl.plotId, getPlotWorldPos(lbl.plotId, Math.max(3, Math.round(Math.sqrt(state.plots.length)) || 3)));
                   }
                 }}
                 className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 px-3 py-1 rounded-lg bg-[#FFF8EA] border-2 border-[#6B4728] text-[#2E1B02] text-xs font-display font-bold shadow-[0_3px_0_#6B4728] tabular-nums whitespace-nowrap cursor-pointer"
@@ -2434,7 +2950,7 @@ export function FarmScene3D({
                 type="button"
                 onClick={() => {
                   if (lbl.plotId !== undefined) {
-                    onPlotClick(lbl.plotId, getPlotWorldPos(lbl.plotId, Math.max(8, Math.round(Math.sqrt(state.plots.length)) || 8)));
+                    onPlotClick(lbl.plotId, getPlotWorldPos(lbl.plotId, Math.max(3, Math.round(Math.sqrt(state.plots.length)) || 3)));
                   }
                 }}
                 className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 px-2.5 py-0.5 rounded-lg bg-[#FFD44D] border-2 border-[#8C5808] text-[#332004] text-[11px] font-display font-bold shadow-[0_2px_0_#8C5808] cursor-pointer whitespace-nowrap animate-ready"
@@ -2465,6 +2981,26 @@ export function FarmScene3D({
             );
           }
 
+          if (lbl.kind === 'pen_icon') {
+            return (
+              <button
+                key={lbl.key}
+                type="button"
+                onClick={() => {
+                  if (lbl.animalId) {
+                    const pi: PenIndex = lbl.penIndex ?? 0;
+                    const layout = PEN_SLOT_MAP[makePenKey(lbl.animalId, pi)];
+                    onPenIconClick(lbl.animalId, pi, [layout.cx, 1.8, layout.cz]);
+                  }
+                }}
+                className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 px-3 py-1 rounded-xl bg-gradient-to-b from-[#FFCA4A] to-[#D98A16] border-2 border-[#7A4A05] text-[#2F1A02] text-[11px] font-display font-bold shadow-[0_3px_0_#7A4A05] cursor-pointer whitespace-nowrap"
+                style={{ left: lbl.x, top: lbl.y }}
+              >
+                {lbl.text}
+              </button>
+            );
+          }
+
           if (lbl.kind === 'ready_animal') {
             return (
               <button
@@ -2485,16 +3021,52 @@ export function FarmScene3D({
             );
           }
 
+          if (lbl.kind === 'mill' || lbl.kind === 'ready_mill') {
+            return (
+              <button
+                key={lbl.key}
+                type="button"
+                onClick={() => {
+                  if (lbl.millId) {
+                    const slot = MILL_SLOT_MAP[lbl.millId];
+                    onMillClick(lbl.millId, [slot.cx, 2.2, slot.cz]);
+                  }
+                }}
+                className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 px-3.5 py-1 rounded-xl border-2 text-[11px] font-display font-bold cursor-pointer whitespace-nowrap tabular-nums anime-btn-pop ${
+                  lbl.kind === 'ready_mill'
+                    ? 'bg-gradient-to-b from-[#FFE875] to-[#FFC129] border-[#7A4304] text-[#2F1802] shadow-[0_3px_0_#7A4304] animate-ready anime-shine'
+                    : 'bg-[#FFF9EC] border-[#6E451F] text-[#332111] shadow-[0_3px_0_#6E451F]'
+                }`}
+                style={{ left: lbl.x, top: lbl.y }}
+              >
+                {lbl.text}
+              </button>
+            );
+          }
+
+          if (lbl.tone === 'warn') {
+            return (
+              <div
+                key={lbl.key}
+                className="absolute -translate-x-1/2 -translate-y-full px-3.5 py-1.5 rounded-xl bg-[#FFF9EC] border-2 border-[#B64E22] text-[#571B04] text-xs sm:text-[13px] font-display font-bold whitespace-nowrap shadow-[0_4px_0_rgba(140,46,12,0.72),0_8px_20px_rgba(30,20,10,0.28)]"
+                style={{ left: lbl.x, top: lbl.y }}
+              >
+                {lbl.text}
+                <span className="absolute -bottom-[7px] left-1/2 -translate-x-1/2 w-3 h-3 bg-[#FFF9EC] border-r-2 border-b-2 border-[#B64E22] rotate-45" />
+              </div>
+            );
+          }
+
           return (
             <div
               key={lbl.key}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 text-xs sm:text-sm font-display font-bold whitespace-nowrap drop-shadow-[0_2px_3px_rgba(30,18,8,0.85)] ${
+              className={`absolute -translate-x-1/2 -translate-y-1/2 text-sm sm:text-base font-display font-extrabold whitespace-nowrap anime-text-stroke ${
                 lbl.tone === 'gold'
-                  ? 'text-[#FFE96B]'
+                  ? 'text-[#FFEA66]'
                   : lbl.tone === 'water'
-                    ? 'text-[#9CE9FF]'
+                    ? 'text-[#8CE8FF]'
                     : lbl.tone === 'green'
-                      ? 'text-[#AEFF96]'
+                      ? 'text-[#A2FF82]'
                       : 'text-white'
               }`}
               style={{ left: lbl.x, top: lbl.y }}

@@ -6,12 +6,15 @@ import {
   CROPS,
   FARM_ASSETS,
   getAnimalBuyCost,
+  getNextPenUpgradePlayerLevel,
   getPenDurationMs,
   getPenMaxCapacity,
+  getPenUnlockLevel,
   getPenYield,
   getSellPrice,
   ITEM_NAMES,
   makePenKey,
+  MAX_PEN_UPGRADE_LEVEL,
   UPGRADES,
 } from '../game/catalog';
 import {
@@ -31,6 +34,7 @@ interface MarketViewProps {
   inventory: Record<ItemId, number>;
   animals: AnimalPenState[];
   unlockedPens: PenKey[];
+  penLevels: Partial<Record<PenKey, number>>;
   orders: MarketOrder[];
   upgrades: Record<UpgradeId, number>;
   onSellOne: (itemId: ItemId) => void;
@@ -50,6 +54,7 @@ export function MarketView({
   inventory,
   animals,
   unlockedPens,
+  penLevels,
   orders,
   upgrades,
   onSellOne,
@@ -178,15 +183,23 @@ export function MarketView({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
               {ANIMALS.map((def) => {
-                const maxCap = getPenMaxCapacity(level);
+                const p0Key = makePenKey(def.id, 0);
+                const p1Key = makePenKey(def.id, 1);
+                const p0Lvl = penLevels[p0Key] ?? 0;
+                const p1Lvl = penLevels[p1Key] ?? 0;
+                const pen0Cap = getPenMaxCapacity(p0Lvl);
+                const pen1Cap = getPenMaxCapacity(p1Lvl);
                 const pen0Count = animals.filter((a) => a.animalId === def.id && a.penIndex === 0).length;
                 const pen1Count = animals.filter((a) => a.animalId === def.id && a.penIndex === 1).length;
                 const count = pen0Count + pen1Count;
-                const pen0Unlocked = unlockedPens.includes(makePenKey(def.id, 0)) || pen0Count > 0;
-                const pen1Unlocked = unlockedPens.includes(makePenKey(def.id, 1)) || pen1Count > 0;
-                const totalSlots = (pen0Unlocked ? maxCap : 0) + (pen1Unlocked ? maxCap : 0);
-                const canFit = !pen0Unlocked || pen0Count < maxCap || (pen1Unlocked && pen1Count < maxCap);
-                const targetCount = pen0Unlocked && pen0Count < maxCap ? pen0Count : pen1Count;
+                const pen0Unlocked = unlockedPens.includes(p0Key) || pen0Count > 0;
+                const pen1Unlocked = unlockedPens.includes(p1Key) || pen1Count > 0;
+                const pen1UnlockLevel = getPenUnlockLevel(def.id, 1);
+                const pen1LevelOk = level >= pen1UnlockLevel;
+                const p0NextPlayerLvl = getNextPenUpgradePlayerLevel(def.id, 0, p0Lvl);
+                const totalSlots = (pen0Unlocked ? pen0Cap : 0) + (pen1Unlocked ? pen1Cap : 0);
+                const canFit = !pen0Unlocked || pen0Count < pen0Cap || (pen1Unlocked && pen1Count < pen1Cap);
+                const targetCount = pen0Unlocked && pen0Count < pen0Cap ? pen0Count : pen1Count;
                 const locked = level < def.unlockLevel;
                 const buyCost = getAnimalBuyCost(def.id, targetCount);
                 const canBuy = !locked && canFit && coins >= buyCost;
@@ -219,14 +232,18 @@ export function MarketView({
                           {def.name}
                         </h4>
                         <span className="text-[11px] font-bold text-[#3E6B2E] tabular-nums whitespace-nowrap">
-                          {count}/{Math.max(maxCap, totalSlots)}
+                          {count}/{Math.max(pen0Cap, totalSlots)}
                         </span>
                       </div>
                       <p className="text-[11px] text-[#52614B] tabular-nums truncate">
                         {locked
                           ? `ئاستی ${def.unlockLevel} پێویستە`
                           : !canFit
-                            ? `پڕە · ئاستی ${level + 1} یان قەفەزی ٢`
+                            ? p0Lvl < MAX_PEN_UPGRADE_LEVEL && p0NextPlayerLvl !== null && level >= p0NextPlayerLvl
+                              ? 'پڕە · قەفەزەکە بەرزبکەرەوە'
+                              : !pen1LevelOk
+                                ? `پڕە · بەرزکردنەوە یان قەفەزی ٢ (${pen1UnlockLevel})`
+                                : 'پڕە · بەرزکردنەوە یان قەفەزی ٢'
                             : count === 0
                               ? `${def.productName} · ${def.produceSeconds} چرکە`
                               : `دوای کڕین: +${nextYield} ${def.productName} · ${nextSec}چ`}
@@ -246,8 +263,8 @@ export function MarketView({
                           : !canFit
                             ? `پڕە (${count}/${totalSlots})`
                             : count === 0
-                              ? `کڕین · ${buyCost} سکە`
-                              : `کڕینی زیادە · ${buyCost} سکە`}
+                              ? `کڕین · ${buyCost.toLocaleString('en-US')} سکە`
+                              : `کڕینی زیادە · ${buyCost.toLocaleString('en-US')} سکە`}
                       </button>
                     </div>
                   </div>

@@ -33,9 +33,9 @@ function finalizeTexture(
  */
 export function createToonGradientMap(): THREE.DataTexture {
   const data = new Uint8Array([
-    126, 126, 126, 255,
-    176, 176, 176, 255,
-    224, 224, 224, 255,
+    136, 136, 136, 255,
+    190, 190, 190, 255,
+    238, 238, 238, 255,
     255, 255, 255, 255,
   ]);
   const tex = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);

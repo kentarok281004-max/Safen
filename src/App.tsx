@@ -15,11 +15,14 @@ import {
 } from 'lucide-react';
 import { AnimalsYard } from './components/AnimalsYard';
 import { AnimatedCoinCounter, AnimatedCoinIcon } from './components/AnimatedCoinBadge';
-import { ItemIcon } from './components/CropArt';
+import { FeedBagIcon, ItemIcon } from './components/CropArt';
 import { FarmScene3D } from './components/FarmScene3D';
+import { FeedMillsModal } from './components/FeedMillsModal';
 import { MarketView } from './components/MarketDrawer';
+import { PenManageModal } from './components/PenManageModal';
 import { TitleScreen } from './components/TitleScreen';
 import {
+  ANIMAL_FEED_MAP,
   ANIMAL_MAP,
   createInitialSaveState,
   createPlotsForGrid,
@@ -28,17 +31,21 @@ import {
   DECORATION_MAP,
   DECORATIONS,
   FARM_ASSETS,
+  FEED_MILL_MAP,
   generateOrder,
   getAnimalBuyCost,
   getFieldGridSize,
+  getNextPenUpgradePlayerLevel,
   getPenDurationMs,
-  getPenFeedCost,
   getPenMaxCapacity,
   getPenUnlockCost,
+  getPenUnlockLevel,
+  getPenUpgradeCost,
   getPenYield,
   getSellPrice,
   ITEM_NAMES,
   makePenKey,
+  MAX_PEN_UPGRADE_LEVEL,
   UPGRADES,
   xpForNextLevel,
 } from './game/catalog';
@@ -58,6 +65,7 @@ import {
   FloatingFeedback,
   GameScreen,
   ItemId,
+  MillId,
   OpenModal,
   PenIndex,
   ToolMode,
@@ -87,6 +95,8 @@ export default function App() {
   const [state, setState] = useState<FarmSaveState>(() => loadFarmState());
   const [selectedTool, setSelectedTool] = useState<ToolMode>('seed:wheat');
   const [openModal, setOpenModal] = useState<OpenModal>(null);
+  const [focusedMillId, setFocusedMillId] = useState<MillId | null>(null);
+  const [focusedPen, setFocusedPen] = useState<{ animalId: AnimalId; penIndex: PenIndex } | null>(null);
 
   // 3D Customize / Decorate state
   const [decorateActive, setDecorateActive] = useState(false);
@@ -108,6 +118,7 @@ export default function App() {
   const noticeTimerRef = useRef<number | null>(null);
   const lastSwipeSoundRef = useRef<number>(0);
   const lastSwipeErrorRef = useRef<number>(0);
+  const pendingPenUnlockRef = useRef<{ key: string; at: number } | null>(null);
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -135,10 +146,22 @@ export default function App() {
         tone,
         createdAt: Date.now(),
       };
-      setPopups((prev) => [...prev, entry]);
+      const ttl = tone === 'warn' ? 2600 : 1200;
+      setPopups((prev) => {
+        const filtered =
+          tone === 'warn'
+            ? prev.filter(
+                (item) =>
+                  item.tone !== 'warn' ||
+                  Math.abs(item.worldX - worldPos[0]) > 0.6 ||
+                  Math.abs(item.worldZ - worldPos[2]) > 0.6
+              )
+            : prev;
+        return [...filtered, entry];
+      });
       window.setTimeout(() => {
         setPopups((prev) => prev.filter((item) => item.id !== id));
-      }, 1200);
+      }, ttl);
     },
     []
   );
@@ -171,7 +194,8 @@ export default function App() {
           setDecorateRotation((prev) => prev + Math.PI / 4);
         }
       } else if (e.key === 'Escape') {
-        if (profileOpen) setProfileOpen(false);
+        if (focusedPen) setFocusedPen(null);
+        else if (profileOpen) setProfileOpen(false);
         else if (openModal) setOpenModal(null);
         else if (decorateActive) {
           setDecorateActive(false);
@@ -181,7 +205,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, decorateActive, openModal, profileOpen]);
+  }, [screen, decorateActive, openModal, profileOpen, focusedPen]);
 
   useEffect(() => {
     soundEngine.setMuted(state.muted);
@@ -229,6 +253,24 @@ export default function App() {
           };
         });
 
+        const feedMills = prev.feedMills.map((mill) => {
+          if (!mill.crafting) return mill;
+          const def = FEED_MILL_MAP[mill.millId];
+          const nextProgress = mill.progressMs + tickMs;
+          if (nextProgress >= mill.durationMs) {
+            return {
+              ...mill,
+              crafting: false,
+              progressMs: 0,
+              readyCount: mill.readyCount + def.outputQty,
+            };
+          }
+          return {
+            ...mill,
+            progressMs: nextProgress,
+          };
+        });
+
         return {
           ...prev,
           day,
@@ -237,6 +279,7 @@ export default function App() {
           weatherRemainingMs,
           plots,
           animals,
+          feedMills,
         };
       });
     }, tickMs);
@@ -257,6 +300,7 @@ export default function App() {
     setSaveExists(true);
     setSelectedTool('seed:wheat');
     setOpenModal(null);
+    setFocusedMillId(null);
     setDecorateActive(false);
     setConfirmResetOpen(false);
     setScreen('PLAYING');
@@ -295,7 +339,7 @@ export default function App() {
           if (swipeMode) return prev;
           if (prev.coins < plot.unlockCost) {
             soundEngine.playError();
-            showNotice(`پێویستت بە ${plot.unlockCost} سکە هەیە`);
+            pushWorldPopup(`پێویستت بە ${plot.unlockCost} سکە هەیە`, 'warn', worldPos);
             return prev;
           }
           soundEngine.playUnlock();
@@ -355,7 +399,7 @@ export default function App() {
         if ((!swipeMode || swipeMode === 'plant') && !plot.cropId) {
           if (!selectedTool.startsWith('seed:')) {
             if (canReportError()) {
-              showNotice('سەرەتا تۆوێک هەڵبژێرە');
+              pushWorldPopup('سەرەتا تۆوێک هەڵبژێرە', 'warn', worldPos);
               soundEngine.playError();
             }
             return prev;
@@ -364,14 +408,14 @@ export default function App() {
           const crop = CROP_MAP[cropId];
           if (prev.level < crop.unlockLevel) {
             if (canReportError()) {
-              showNotice(`ئەم تۆوە لە ئاستی ${crop.unlockLevel} دەکرێتەوە`);
+              pushWorldPopup(`ئاستی ${crop.unlockLevel} پێویستە`, 'warn', worldPos);
               soundEngine.playError();
             }
             return prev;
           }
           if (prev.coins < crop.seedCost) {
             if (canReportError()) {
-              showNotice(`سکەکانت بەش ناکەن بۆ ${crop.name}`);
+              pushWorldPopup(`سکەکانت بەش ناکەن بۆ ${crop.name}`, 'warn', worldPos);
               soundEngine.playError();
             }
             return prev;
@@ -407,19 +451,29 @@ export default function App() {
         if (group[0].fed) return prev;
 
         const def = ANIMAL_MAP[animalId];
-        const feedCost = getPenFeedCost(animalId, group.length);
-        if (prev.coins < feedCost) {
+        const durationMs = getPenDurationMs(animalId, group.length);
+        const feedDef = ANIMAL_FEED_MAP[animalId];
+        const feedStock = prev.feedInventory[feedDef.feedId] ?? 0;
+
+        if (feedStock < 1) {
           soundEngine.playError();
-          showNotice(`پێویستت بە ${feedCost} سکە هەیە بۆ خواردنی ${def.name}`);
+          const msg =
+            prev.level < feedDef.unlockLevel
+              ? `${feedDef.name} لە ئاستی ${feedDef.unlockLevel} دەکرێتەوە`
+              : `عەلەفی ${feedDef.feedName}ت نییە! بچۆ بۆ ${feedDef.name}`;
+          if (worldPos) {
+            pushWorldPopup(msg, 'warn', worldPos);
+          } else {
+            pushModalFeedback(msg, animalId);
+          }
           return prev;
         }
 
-        const durationMs = getPenDurationMs(animalId, group.length);
         soundEngine.playWater();
         if (worldPos) {
-          pushWorldPopup(`خواردن درا · -${feedCost}`, 'gold', worldPos);
+          pushWorldPopup(`عەلەف درا (-١ کیسە)`, 'green', worldPos);
         } else {
-          pushModalFeedback('خواردن درا!', animalId);
+          pushModalFeedback(`عەلەفی ${feedDef.feedName} درا!`, animalId);
         }
 
         const animals = prev.animals.map((pen) =>
@@ -427,10 +481,160 @@ export default function App() {
             ? { ...pen, fed: true, progressMs: 0, durationMs }
             : pen
         );
-        return { ...prev, coins: prev.coins - feedCost, animals };
+        return {
+          ...prev,
+          feedInventory: {
+            ...prev.feedInventory,
+            [feedDef.feedId]: feedStock - 1,
+          },
+          animals,
+        };
       });
     },
     [pushWorldPopup, pushModalFeedback, showNotice]
+  );
+
+  const handleStartCraftMill = useCallback(
+    (millId: MillId, worldPos?: [number, number, number]) => {
+      setState((prev) => {
+        const def = FEED_MILL_MAP[millId];
+        if (prev.level < def.unlockLevel) {
+          soundEngine.playError();
+          const msg = `${def.name} لە ئاستی ${def.unlockLevel} دەکرێتەوە`;
+          if (worldPos) {
+            pushWorldPopup(msg, 'warn', worldPos);
+          } else {
+            pushModalFeedback(msg, millId);
+          }
+          return prev;
+        }
+        const idx = prev.feedMills.findIndex((m) => m.millId === millId);
+        if (idx === -1) return prev;
+        const mill = prev.feedMills[idx];
+        if (mill.crafting) {
+          const msg = `${def.name} ئێستا لە کاردایە`;
+          if (worldPos) {
+            pushWorldPopup(msg, 'warn', worldPos);
+          } else {
+            pushModalFeedback(msg, millId);
+          }
+          return prev;
+        }
+
+        const recipeEntries = Object.entries(def.ingredients) as [CropId, number][];
+        const missing = recipeEntries.find(
+          ([cropId, need]) => (prev.inventory[cropId] ?? 0) < need
+        );
+        if (missing) {
+          const [cropId, need] = missing;
+          soundEngine.playError();
+          const msg = `پێویستت بە ${need} ${CROP_MAP[cropId].name} هەیە`;
+          if (worldPos) {
+            pushWorldPopup(msg, 'warn', worldPos);
+          } else {
+            pushModalFeedback(msg, millId);
+          }
+          return prev;
+        }
+
+        const newInv = { ...prev.inventory };
+        for (const [cropId, need] of recipeEntries) {
+          newInv[cropId] = (newInv[cropId] ?? 0) - need;
+        }
+
+        const feedMills = [...prev.feedMills];
+        feedMills[idx] = {
+          ...mill,
+          crafting: true,
+          progressMs: 0,
+          durationMs: def.craftSeconds * 1000,
+        };
+
+        soundEngine.playPlant();
+        if (worldPos) {
+          pushWorldPopup('دەستی پێکرد!', 'green', worldPos);
+        } else {
+          pushModalFeedback('تێکەڵکردن دەستی پێکرد!', millId);
+        }
+
+        return {
+          ...prev,
+          inventory: newInv,
+          feedMills,
+        };
+      });
+    },
+    [pushWorldPopup, pushModalFeedback, showNotice]
+  );
+
+  const handleCollectMill = useCallback(
+    (millId: MillId, worldPos?: [number, number, number]) => {
+      setState((prev) => {
+        const def = FEED_MILL_MAP[millId];
+        const idx = prev.feedMills.findIndex((m) => m.millId === millId);
+        if (idx === -1) return prev;
+        const mill = prev.feedMills[idx];
+        if (mill.readyCount <= 0) return prev;
+
+        const qty = mill.readyCount;
+        const { xp, level, leveledUp } = addXpWithLevelUp(
+          prev.xp,
+          prev.level,
+          def.xp
+        );
+
+        const feedMills = [...prev.feedMills];
+        feedMills[idx] = {
+          ...mill,
+          readyCount: 0,
+        };
+
+        soundEngine.playHarvest();
+        if (leveledUp) {
+          soundEngine.playLevelUp();
+          showNotice(`پیرۆزە! گەیشتیتە ئاستی ${level}!`);
+        }
+
+        if (worldPos) {
+          pushWorldPopup(`+${qty} ${def.feedName}`, 'gold', worldPos);
+        } else {
+          pushModalFeedback(`+${qty} کیسە ${def.feedName}`, millId);
+        }
+
+        return {
+          ...prev,
+          xp,
+          level,
+          feedInventory: {
+            ...prev.feedInventory,
+            [def.feedId]: (prev.feedInventory[def.feedId] ?? 0) + qty,
+          },
+          feedMills,
+        };
+      });
+    },
+    [pushWorldPopup, pushModalFeedback, showNotice]
+  );
+
+  const handleMillClick = useCallback(
+    (millId: MillId, worldPos: [number, number, number]) => {
+      const def = FEED_MILL_MAP[millId];
+      if (state.level < def.unlockLevel) {
+        soundEngine.playError();
+        pushWorldPopup(`${def.name} لە ئاستی ${def.unlockLevel} دەکرێتەوە`, 'warn', worldPos);
+        return;
+      }
+      const mill = state.feedMills.find((m) => m.millId === millId);
+      if (mill && mill.readyCount > 0) {
+        handleCollectMill(millId, worldPos);
+        return;
+      }
+      setDecorateActive(false);
+      setProfileOpen(false);
+      setFocusedMillId(millId);
+      setOpenModal('mills');
+    },
+    [state.level, state.feedMills, handleCollectMill, pushWorldPopup]
   );
 
   const handleCollectPen = useCallback(
@@ -445,13 +649,23 @@ export default function App() {
         const durationMs = getPenDurationMs(animalId, group.length);
 
         if (!lead.fed) {
-          showNotice(`${def.penName} برسییە · سەرەتا خواردن بدە`);
+          const msg = `${def.penName} برسییە · سەرەتا عەلەف بدە`;
+          if (worldPos) {
+            pushWorldPopup(msg, 'warn', worldPos);
+          } else {
+            pushModalFeedback(msg, animalId);
+          }
           soundEngine.playError();
           return prev;
         }
         if (lead.progressMs < durationMs) {
           const left = Math.max(1, Math.ceil((durationMs - lead.progressMs) / 1000));
-          showNotice(`${def.name} هێشتا ئامادە نییە · ${left} چرکە ماوە`);
+          const msg = `${def.name} ئامادە نییە · ${left} چرکە ماوە`;
+          if (worldPos) {
+            pushWorldPopup(msg, 'warn', worldPos);
+          } else {
+            pushModalFeedback(msg, animalId);
+          }
           return prev;
         }
 
@@ -465,8 +679,7 @@ export default function App() {
         soundEngine.playAnimal();
         if (leveledUp) {
           soundEngine.playLevelUp();
-          const newCap = getPenMaxCapacity(level);
-          showNotice(`پیرۆزە! گەیشتیتە ئاستی ${level} · هەر قەفەزێک ئێستا ${newCap} ئاژەڵ دەگرێت!`);
+          showNotice(`پیرۆزە! گەیشتیتە ئاستی ${level}!`);
         }
         if (worldPos) {
           pushWorldPopup(`+${yieldQty} ${def.productName}`, 'gold', worldPos);
@@ -499,9 +712,15 @@ export default function App() {
     (animalId: AnimalId, penIndex: PenIndex, worldPos?: [number, number, number]) => {
       setState((prev) => {
         const def = ANIMAL_MAP[animalId];
-        if (prev.level < def.unlockLevel) {
+        const reqLevel = getPenUnlockLevel(animalId, penIndex);
+        if (prev.level < reqLevel) {
           soundEngine.playError();
-          showNotice(`ئەم ئاژەڵە لە ئاستی ${def.unlockLevel} دەکرێتەوە`);
+          const msg = `قەفەزی ${penIndex + 1}ی ${def.name} لە ئاستی ${reqLevel} دەکرێتەوە`;
+          if (worldPos) {
+            pushWorldPopup(msg, 'warn', worldPos);
+          } else {
+            pushModalFeedback(msg, animalId);
+          }
           return prev;
         }
         const penKey = makePenKey(animalId, penIndex);
@@ -510,24 +729,48 @@ export default function App() {
         const cost = getPenUnlockCost(animalId, penIndex);
         if (prev.coins < cost) {
           soundEngine.playError();
-          showNotice(`پێویستت بە ${cost} سکە هەیە بۆ کردنەوەی قەفەزی ${penIndex + 1}ی ${def.name}`);
+          pendingPenUnlockRef.current = null;
+          const msg = `پێویستت بە ${cost.toLocaleString('en-US')} سکە هەیە بۆ کردنەوەی قەفەزەکە`;
+          if (worldPos) {
+            pushWorldPopup(msg, 'warn', worldPos);
+          } else {
+            pushModalFeedback(msg, animalId);
+          }
           return prev;
+        }
+
+        if (worldPos) {
+          const now = Date.now();
+          const pending = pendingPenUnlockRef.current;
+          if (!pending || pending.key !== penKey || now - pending.at > 4000) {
+            pendingPenUnlockRef.current = { key: penKey, at: now };
+            pushWorldPopup(
+              `کردنەوەی قەفەز: ${cost.toLocaleString('en-US')} سکە · دووبارە کلیک بکە`,
+              'warn',
+              worldPos
+            );
+            return prev;
+          }
+          pendingPenUnlockRef.current = null;
         }
 
         const durationMs = getPenDurationMs(animalId, 1);
         soundEngine.playUnlock();
         const label = penIndex === 0 ? 'قەفەزی ١' : 'قەفەزی ٢';
         if (worldPos) {
-          pushWorldPopup(`${label} کرایەوە!`, 'green', worldPos);
+          pushWorldPopup(`${label} کرایەوە! (-${cost.toLocaleString('en-US')})`, 'green', worldPos);
         } else {
           pushModalFeedback(`${label} کرایەوە!`, animalId);
         }
-        showNotice(`${label}ی ${def.name} کرایەوە و ١ ${def.name}ی تێدا دانرا!`);
 
         return {
           ...prev,
           coins: prev.coins - cost,
           unlockedPens: [...prev.unlockedPens, penKey],
+          penLevels: {
+            ...prev.penLevels,
+            [penKey]: prev.penLevels[penKey] ?? 0,
+          },
           animals: [
             ...prev.animals,
             {
@@ -543,6 +786,67 @@ export default function App() {
       });
     },
     [pushWorldPopup, pushModalFeedback, showNotice]
+  );
+
+  const handleUpgradePen = useCallback(
+    (animalId: AnimalId, penIndex: PenIndex, worldPos?: [number, number, number]) => {
+      setState((prev) => {
+        const def = ANIMAL_MAP[animalId];
+        const penKey = makePenKey(animalId, penIndex);
+        const isUnlocked =
+          prev.unlockedPens.includes(penKey) ||
+          prev.animals.some((a) => a.animalId === animalId && a.penIndex === penIndex);
+        if (!isUnlocked) {
+          soundEngine.playError();
+          const msg = 'سەرەتا ئەم قەفەزە بکەرەوە';
+          if (worldPos) pushWorldPopup(msg, 'warn', worldPos);
+          else pushModalFeedback(msg, animalId);
+          return prev;
+        }
+        const currentLvl = Math.max(
+          0,
+          Math.min(MAX_PEN_UPGRADE_LEVEL, prev.penLevels[penKey] ?? 0)
+        );
+        if (currentLvl >= MAX_PEN_UPGRADE_LEVEL) {
+          soundEngine.playError();
+          const msg = 'گەیشتووەتە بەرزترین ئاست (٦ ئاژەڵ)';
+          if (worldPos) pushWorldPopup(msg, 'warn', worldPos);
+          else pushModalFeedback(msg, animalId);
+          return prev;
+        }
+        const reqPlayerLvl = getNextPenUpgradePlayerLevel(animalId, penIndex, currentLvl);
+        if (reqPlayerLvl !== null && prev.level < reqPlayerLvl) {
+          soundEngine.playError();
+          const msg = `بەرزکردنەوەی داهاتوو لە ئاستی ${reqPlayerLvl} دەکرێتەوە`;
+          if (worldPos) pushWorldPopup(msg, 'warn', worldPos);
+          else pushModalFeedback(msg, animalId);
+          return prev;
+        }
+        const cost = getPenUpgradeCost(animalId, currentLvl);
+        if (prev.coins < cost) {
+          soundEngine.playError();
+          const msg = `پێویستت بە ${cost.toLocaleString('en-US')} سکە هەیە`;
+          if (worldPos) pushWorldPopup(msg, 'warn', worldPos);
+          else pushModalFeedback(msg, animalId);
+          return prev;
+        }
+        const nextLvl = currentLvl + 1;
+        const nextCap = getPenMaxCapacity(nextLvl);
+        soundEngine.playUnlock();
+        const msg = `ئاستی ${nextLvl}! (${nextCap} جێگە)`;
+        if (worldPos) pushWorldPopup(msg, 'green', worldPos);
+        else pushModalFeedback(msg, animalId);
+        return {
+          ...prev,
+          coins: prev.coins - cost,
+          penLevels: {
+            ...prev.penLevels,
+            [penKey]: nextLvl,
+          },
+        };
+      });
+    },
+    [pushWorldPopup, pushModalFeedback]
   );
 
   const handlePenClick = useCallback(
@@ -574,11 +878,21 @@ export default function App() {
       } else {
         const def = ANIMAL_MAP[animalId];
         const left = Math.max(1, Math.ceil((durationMs - lead.progressMs) / 1000));
-        const maxCap = getPenMaxCapacity(state.level);
-        showNotice(`${def.penName} ${penIndex + 1} (${group.length}/${maxCap}) · ${left} چرکە ماوە`);
+        const maxCap = getPenMaxCapacity(state.penLevels[penKey] ?? 0);
+        pushWorldPopup(`${def.penName} ${penIndex + 1} (${group.length}/${maxCap}) · ${left} چرکە ماوە`, 'warn', worldPos);
       }
     },
-    [state.animals, state.unlockedPens, state.level, handleFeedPen, handleCollectPen, handleUnlockPen, showNotice]
+    [state.animals, state.unlockedPens, state.penLevels, handleFeedPen, handleCollectPen, handleUnlockPen, pushWorldPopup]
+  );
+
+  const handlePenIconClick = useCallback(
+    (animalId: AnimalId, penIndex: PenIndex) => {
+      setDecorateActive(false);
+      setProfileOpen(false);
+      setOpenModal(null);
+      setFocusedPen({ animalId, penIndex });
+    },
+    []
   );
 
   const handlePlaceDecoration = useCallback(
@@ -587,7 +901,7 @@ export default function App() {
         const def = DECORATION_MAP[kind];
         if (prev.coins < def.cost) {
           soundEngine.playError();
-          showNotice(`سکەکانت بەش ناکەن بۆ ${def.name}`);
+          pushWorldPopup(`سکەکانت بەش ناکەن بۆ ${def.name}`, 'warn', [x, 1.4, z]);
           return prev;
         }
         soundEngine.playPlant();
@@ -684,48 +998,82 @@ export default function App() {
   };
 
   const handleBuyAnimal = useCallback(
-    (animalId: AnimalId, preferredPenIndex?: PenIndex) => {
+    (animalId: AnimalId, preferredPenIndex?: PenIndex, worldPos?: [number, number, number]) => {
       setState((prev) => {
         const def = ANIMAL_MAP[animalId];
         if (prev.level < def.unlockLevel) {
           soundEngine.playError();
-          showNotice(`ئەم ئاژەڵە لە ئاستی ${def.unlockLevel} دەکرێتەوە`);
+          const msg = `ئەم ئاژەڵە لە ئاستی ${def.unlockLevel} دەکرێتەوە`;
+          if (worldPos) pushWorldPopup(msg, 'warn', worldPos);
+          else showNotice(msg);
           return prev;
         }
-        const maxCap = getPenMaxCapacity(prev.level);
+        const p0Key = makePenKey(animalId, 0);
+        const p1Key = makePenKey(animalId, 1);
+        const p0Cap = getPenMaxCapacity(prev.penLevels[p0Key] ?? 0);
+        const p1Cap = getPenMaxCapacity(prev.penLevels[p1Key] ?? 0);
 
         // Pick target pen slot (explicitly chosen pen OR auto-find an unlocked pen with space)
         let targetPen: PenIndex = preferredPenIndex ?? 0;
         if (preferredPenIndex === undefined) {
-          const p0Key = makePenKey(animalId, 0);
-          const p1Key = makePenKey(animalId, 1);
           const p0Unlocked = prev.unlockedPens.includes(p0Key);
           const p1Unlocked = prev.unlockedPens.includes(p1Key);
           const p0Count = prev.animals.filter((a) => a.animalId === animalId && a.penIndex === 0).length;
           const p1Count = prev.animals.filter((a) => a.animalId === animalId && a.penIndex === 1).length;
           if (!p0Unlocked) {
             targetPen = 0;
-          } else if (p0Count < maxCap) {
+          } else if (p0Count < p0Cap) {
             targetPen = 0;
-          } else if (p1Unlocked && p1Count < maxCap) {
+          } else if (p1Unlocked && p1Count < p1Cap) {
             targetPen = 1;
           } else {
+            const pen1ReqLevel = getPenUnlockLevel(animalId, 1);
+            const p0Lvl = prev.penLevels[p0Key] ?? 0;
+            const p0NextPlayerLvl = getNextPenUpgradePlayerLevel(animalId, 0, p0Lvl);
             soundEngine.playError();
-            showNotice(`قەفەزەکان پڕن (${maxCap}/${maxCap})! بگە بە ئاستی ${prev.level + 1} یان قەفەزی ٢ بکەرەوە`);
+            if (p0Lvl < MAX_PEN_UPGRADE_LEVEL && p0NextPlayerLvl !== null && prev.level >= p0NextPlayerLvl) {
+              showNotice(`قەفەزی ١ پڕە (${p0Count}/${p0Cap})! قەفەزەکە بەرزبکەرەوە بۆ +١ ${def.name}`);
+            } else if (!p1Unlocked && prev.level < pen1ReqLevel) {
+              showNotice(
+                p0NextPlayerLvl !== null
+                  ? `قەفەز پڕە (${p0Count}/${p0Cap})! بەرزکردنەوە لە ئاستی ${p0NextPlayerLvl} · قەفەزی ٢ لە ئاستی ${pen1ReqLevel}`
+                  : `قەفەزی ١ پڕە (${p0Count}/${p0Cap})! قەفەزی ٢ لە ئاستی ${pen1ReqLevel} دەکرێتەوە`
+              );
+            } else {
+              showNotice(`قەفەزەکان پڕن! سەرەتا قەفەزێک بەرزبکەرەوە یان قەفەزی ٢ بکەرەوە`);
+            }
             return prev;
           }
         }
 
-        const existing = prev.animals.filter(
-          (a) => a.animalId === animalId && a.penIndex === targetPen
-        );
-        if (existing.length >= maxCap) {
+        const targetReqLevel = getPenUnlockLevel(animalId, targetPen);
+        if (prev.level < targetReqLevel) {
           soundEngine.playError();
-          showNotice(`ئەم قەفەزە پڕە (${existing.length}/${maxCap})! بگە بە ئاستی ${prev.level + 1} بۆ +١ ${def.name}`);
+          const msg = `قەفەزی ${targetPen + 1}ی ${def.name} لە ئاستی ${targetReqLevel} دەکرێتەوە`;
+          if (worldPos) pushWorldPopup(msg, 'warn', worldPos);
+          else showNotice(msg);
           return prev;
         }
 
         const penKey = makePenKey(animalId, targetPen);
+        const penLvl = prev.penLevels[penKey] ?? 0;
+        const maxCap = getPenMaxCapacity(penLvl);
+        const existing = prev.animals.filter(
+          (a) => a.animalId === animalId && a.penIndex === targetPen
+        );
+        if (existing.length >= maxCap) {
+          const nextReqLvl = getNextPenUpgradePlayerLevel(animalId, targetPen, penLvl);
+          soundEngine.playError();
+          const msg =
+            nextReqLvl === null
+              ? `بەرزترین ئاست (${maxCap}/${maxCap})`
+              : prev.level < nextReqLvl
+                ? `قەفەز پڕە! بەرزکردنەوە لە ئاستی ${nextReqLvl}`
+                : `قەفەز پڕە! سەرەتا بەرزبکەرەوە`;
+          if (worldPos) pushWorldPopup(msg, 'warn', worldPos);
+          else showNotice(msg);
+          return prev;
+        }
         const isUnlockingPen = !prev.unlockedPens.includes(penKey) && existing.length === 0;
         const buyCost = isUnlockingPen
           ? getPenUnlockCost(animalId, targetPen)
@@ -733,7 +1081,9 @@ export default function App() {
 
         if (prev.coins < buyCost) {
           soundEngine.playError();
-          showNotice(`پێویستت بە ${buyCost} سکە هەیە بۆ کڕینی ${def.name}`);
+          const msg = `پێویستت بە ${buyCost.toLocaleString('en-US')} سکە هەیە`;
+          if (worldPos) pushWorldPopup(msg, 'warn', worldPos);
+          else showNotice(msg);
           return prev;
         }
 
@@ -743,11 +1093,12 @@ export default function App() {
         const leadProgress = Math.min(existing[0]?.progressMs ?? 0, newDurationMs);
 
         soundEngine.playUnlock();
-        showNotice(
+        const successMsg =
           existing.length === 0
             ? `${def.penName} ${targetPen + 1} کرایەوە!`
-            : `${def.name}ێکی زیادە کڕدرا (${newCount}/${maxCap})`
-        );
+            : `+١ ${def.name} (${newCount}/${maxCap})`;
+        if (worldPos) pushWorldPopup(successMsg, 'green', worldPos);
+        else showNotice(successMsg);
 
         const updatedAnimals = prev.animals.map((pen) =>
           pen.animalId === animalId && pen.penIndex === targetPen
@@ -961,8 +1312,10 @@ export default function App() {
         const cost = def.costs[currentLvl];
         if (prev.coins < cost) {
           soundEngine.playError();
-          showNotice(
-            `پێویستت بە ${(cost - prev.coins).toLocaleString('en-US')} دیناری ترە بۆ گەورەکردنی کێڵگە`
+          pushWorldPopup(
+            `پێویستت بە ${(cost - prev.coins).toLocaleString('en-US')} دیناری ترە`,
+            'warn',
+            worldPos
           );
           return prev;
         }
@@ -1034,6 +1387,11 @@ export default function App() {
     [state.orders, state.inventory]
   );
 
+  const readyMillsCount = useMemo(
+    () => state.feedMills.filter((m) => m.readyCount > 0).length,
+    [state.feedMills]
+  );
+
   const nextLevelXp = xpForNextLevel(state.level);
   const xpPercent = Math.min(100, Math.round((state.xp / nextLevelXp) * 100));
 
@@ -1064,6 +1422,8 @@ export default function App() {
         popups={popups}
         onPlotClick={handlePlotClick}
         onPenClick={handlePenClick}
+        onPenIconClick={handlePenIconClick}
+        onMillClick={handleMillClick}
         onBarnClick={() => {
           setDecorateActive(false);
           setOpenModal('market');
@@ -1161,7 +1521,7 @@ export default function App() {
       {notice && (
         <div
           role="status"
-          className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-[#2D591E] border-2 border-[#18330F] text-[#FFF9EC] text-xs sm:text-sm font-display font-bold shadow-[0_4px_0_rgba(24,51,15,0.45)] whitespace-nowrap"
+          className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-2xl bg-gradient-to-b from-[#498C2B] to-[#2B591A] border-2 border-[#16310D] text-[#FFFDF5] text-xs sm:text-sm font-display font-bold shadow-[0_5px_0_rgba(22,49,13,0.55)] whitespace-nowrap animate-toast-pop"
         >
           {notice}
         </div>
@@ -1263,12 +1623,12 @@ export default function App() {
                       }
                       setSelectedTool(`seed:${crop.id}`);
                     }}
-                    className={`shrink-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl border-2 transition-transform duration-100 cursor-pointer active:translate-y-[1px] ${
+                    className={`shrink-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl border-2 cursor-pointer anime-btn-pop ${
                       active
-                        ? 'bg-[#E5F7CE] border-[#3F8A1F] shadow-[0_2px_0_#2C6314] -translate-y-0.5'
+                        ? 'bg-gradient-to-b from-[#EDFFD6] to-[#D4F5A8] border-[#357E18] shadow-[0_4px_0_#265C11] -translate-y-1 scale-[1.03]'
                         : locked
                           ? 'bg-[#EFECE3]/88 border-[#CFC6B4] opacity-75'
-                          : 'bg-[#FFF9EB]/95 border-[#D6C7AA] hover:border-[#8DB46C] hover:bg-white shadow-[0_2px_0_rgba(92,66,38,0.22)]'
+                          : 'bg-[#FFF9EB]/95 border-[#D6C7AA] hover:border-[#7EC057] hover:bg-white shadow-[0_3px_0_rgba(92,66,38,0.28)]'
                     }`}
                   >
                     <span className="w-8 h-8 flex items-center justify-center shrink-0">
@@ -1300,14 +1660,16 @@ export default function App() {
                   setProfileOpen(false);
                   setOpenModal('animals');
                 }}
-                className="relative shrink-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#DDF2BE] hover:bg-[#CCE9A2] border-2 border-[#3C6E21] shadow-[0_2px_0_#2D5418] active:translate-y-[1px] transition-colors cursor-pointer"
+                className={`relative shrink-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-gradient-to-b from-[#E7FBC9] to-[#C8EA9B] hover:from-[#F0FFD9] hover:to-[#D4F2AA] border-2 border-[#35681C] shadow-[0_3px_0_#244911] cursor-pointer anime-btn-pop ${
+                  readyAnimalsCount > 0 ? 'anime-shine' : ''
+                }`}
               >
                 <img
                   src={FARM_ASSETS.chicken}
                   alt=""
                   aria-hidden="true"
                   referrerPolicy="no-referrer"
-                  className="w-7 h-7 rounded-full object-cover border border-[#3C6E21] shrink-0"
+                  className="w-7 h-7 rounded-full object-cover border-2 border-[#35681C] shrink-0"
                 />
                 <span className="text-right leading-tight">
                   <span className="block text-xs font-display font-bold text-[#1D3B0F] whitespace-nowrap">
@@ -1315,6 +1677,32 @@ export default function App() {
                   </span>
                   <span className="block text-[10px] font-semibold text-[#2F5919] tabular-nums whitespace-nowrap">
                     {readyAnimalsCount > 0 ? `${readyAnimalsCount} ئامادە` : `${state.animals.length} ئاژەڵ`}
+                  </span>
+                </span>
+              </button>
+
+              {/* Feed Mills quick button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setDecorateActive(false);
+                  setProfileOpen(false);
+                  setFocusedMillId(null);
+                  setOpenModal('mills');
+                }}
+                className={`relative shrink-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-gradient-to-b from-[#FFF2D4] to-[#EBD09B] hover:from-[#FFF8E4] hover:to-[#F2DBAC] border-2 border-[#85581A] shadow-[0_3px_0_#5C3B0E] cursor-pointer anime-btn-pop ${
+                  readyMillsCount > 0 ? 'anime-shine' : ''
+                }`}
+              >
+                <span className="w-7 h-7 rounded-full bg-[#FFF9EB] border-2 border-[#85581A] flex items-center justify-center shrink-0">
+                  <FeedBagIcon feedId="chicken_feed" className="w-6 h-6" />
+                </span>
+                <span className="text-right leading-tight">
+                  <span className="block text-xs font-display font-bold text-[#3B2608] whitespace-nowrap">
+                    عەلەف
+                  </span>
+                  <span className="block text-[10px] font-semibold text-[#6E4A16] tabular-nums whitespace-nowrap">
+                    {readyMillsCount > 0 ? `${readyMillsCount} ئامادە` : '٤ ئامێر'}
                   </span>
                 </span>
               </button>
@@ -1327,9 +1715,11 @@ export default function App() {
                   setProfileOpen(false);
                   setOpenModal('market');
                 }}
-                className="relative shrink-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#FFE082] hover:bg-[#FFD452] border-2 border-[#8A5A08] shadow-[0_2px_0_#6B4404] active:translate-y-[1px] transition-colors cursor-pointer"
+                className={`relative shrink-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-gradient-to-b from-[#FFEA94] to-[#FFCD45] hover:from-[#FFF0AB] hover:to-[#FFD65C] border-2 border-[#8A5A08] shadow-[0_3px_0_#5C3A03] cursor-pointer anime-btn-pop ${
+                  readyOrdersCount > 0 ? 'anime-shine' : ''
+                }`}
               >
-                <span className="w-7 h-7 rounded-full bg-[#FFF5CF] border border-[#8A5A08] flex items-center justify-center shrink-0">
+                <span className="w-7 h-7 rounded-full bg-[#FFF8DD] border-2 border-[#8A5A08] flex items-center justify-center shrink-0">
                   <Store className="w-4 h-4 text-[#8A5A08]" />
                 </span>
                 <span className="text-right leading-tight">
@@ -1348,7 +1738,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleHarvestAll}
-                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FBF0D1]/95 hover:bg-[#F5E2AD] border-2 border-[#D4AD4E] text-[#6E4804] text-xs font-display font-bold shadow-[0_2px_0_rgba(110,72,4,0.28)] active:translate-y-[1px] cursor-pointer whitespace-nowrap"
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-b from-[#FFF4D4] to-[#F7D779] border-2 border-[#C28B1D] text-[#5C3A02] text-xs font-display font-bold shadow-[0_3px_0_#8C610B] cursor-pointer whitespace-nowrap anime-btn-pop ${
+                  readyCropsCount > 0 ? 'anime-shine animate-ready' : ''
+                }`}
               >
                 <Wheat className="w-4 h-4" />
                 دروێنە{readyCropsCount > 0 ? ` (${readyCropsCount})` : ''}
@@ -1362,6 +1754,7 @@ export default function App() {
                   [
                     ['overview', 'گشتی'],
                     ['fields', 'کێڵگە'],
+                    ['mills', 'ئامێر'],
                     ['pasture', 'ئاژەڵ'],
                     ['market', 'بازاڕ'],
                   ] as [CameraPreset, string][]
@@ -1391,19 +1784,29 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[#172113]/60"
-          onClick={() => setOpenModal(null)}
+          onClick={() => {
+            setOpenModal(null);
+            setFocusedMillId(null);
+          }}
         >
           <div
-            className="w-full max-w-5xl max-h-[88vh] flex flex-col bg-[#F1ECE0] border border-[#C9BFA9] rounded-2xl shadow-2xl overflow-hidden"
+            className="w-full max-w-5xl max-h-[88vh] flex flex-col bg-[#F5F0E3] border-2 border-[#8F704A] rounded-3xl shadow-[0_14px_38px_rgba(14,24,10,0.45)] overflow-hidden animate-modal-pop"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-3.5 bg-[#FAF7F0] border-b border-[#DCD3C0]">
               <h2 className="font-display text-lg font-bold text-[#1E2A1A]">
-                {openModal === 'market' ? 'بازاڕ و پێشخستنەکان' : 'بەخێوکردنی ئاژەڵەکان'}
+                {openModal === 'market'
+                  ? 'بازاڕ و پێشخستنەکان'
+                  : openModal === 'mills'
+                    ? 'ئامێرەکانی دروستکردنی عەلەف'
+                    : 'بەخێوکردنی ئاژەڵەکان'}
               </h2>
               <button
                 type="button"
-                onClick={() => setOpenModal(null)}
+                onClick={() => {
+                  setOpenModal(null);
+                  setFocusedMillId(null);
+                }}
                 className="p-1.5 rounded-lg text-[#52614B] hover:bg-[#EAE3D2] cursor-pointer"
                 aria-label="داخستن"
               >
@@ -1418,6 +1821,7 @@ export default function App() {
                   inventory={state.inventory}
                   animals={state.animals}
                   unlockedPens={state.unlockedPens}
+                  penLevels={state.penLevels}
                   orders={state.orders}
                   upgrades={state.upgrades}
                   onSellOne={handleSellOne}
@@ -1435,23 +1839,72 @@ export default function App() {
                     showNotice(`تۆوی ${crop.name} هەڵبژێردرا · کلیک لەسەر زەویی بەتاڵ بکە`);
                   }}
                 />
+              ) : openModal === 'mills' ? (
+                <FeedMillsModal
+                  feedMills={state.feedMills}
+                  feedInventory={state.feedInventory}
+                  inventory={state.inventory}
+                  level={state.level}
+                  focusedMillId={focusedMillId}
+                  feedbacks={modalFeedbacks}
+                  onStartCraft={(millId) => handleStartCraftMill(millId)}
+                  onCollectMill={(millId) => handleCollectMill(millId)}
+                  onJumpToCrop={(cropId) => {
+                    const crop = CROP_MAP[cropId];
+                    setSelectedTool(`seed:${cropId}`);
+                    setOpenModal(null);
+                    setFocusedMillId(null);
+                    switchCamera('fields');
+                    soundEngine.playUnlock();
+                    showNotice(`تۆوی ${crop.name} هەڵبژێردرا · کلیک لەسەر زەویی بەتاڵ بکە`);
+                  }}
+                />
               ) : (
                 <AnimalsYard
                   animals={state.animals}
                   unlockedPens={state.unlockedPens}
+                  penLevels={state.penLevels}
                   coins={state.coins}
                   level={state.level}
                   basketLevel={state.upgrades.harvest_basket}
+                  feedInventory={state.feedInventory}
                   feedbacks={modalFeedbacks}
                   onFeedPen={(animalId, penIndex) => handleFeedPen(animalId, penIndex)}
                   onCollectPen={(animalId, penIndex) => handleCollectPen(animalId, penIndex)}
                   onBuyAnimal={(animalId, penIndex) => handleBuyAnimal(animalId, penIndex)}
                   onUnlockPen={(animalId, penIndex) => handleUnlockPen(animalId, penIndex)}
+                  onUpgradePen={(animalId, penIndex) => handleUpgradePen(animalId, penIndex)}
+                  onOpenMill={(millId) => {
+                    setFocusedMillId(millId);
+                    setOpenModal('mills');
+                  }}
                 />
               )}
             </div>
           </div>
         </div>
+      )}
+
+      {/* Focused Pen Upgrade & Buy Modal (opened by clicking the corner animal logo sign) */}
+      {focusedPen && (
+        <PenManageModal
+          animalId={focusedPen.animalId}
+          penIndex={focusedPen.penIndex}
+          animals={state.animals}
+          unlockedPens={state.unlockedPens}
+          penLevels={state.penLevels}
+          coins={state.coins}
+          level={state.level}
+          feedbacks={modalFeedbacks}
+          onClose={() => setFocusedPen(null)}
+          onUnlockPen={(animalId, penIndex) => handleUnlockPen(animalId, penIndex)}
+          onUpgradePen={(animalId, penIndex) => handleUpgradePen(animalId, penIndex)}
+          onBuyAnimal={(animalId, penIndex) => handleBuyAnimal(animalId, penIndex)}
+          onOpenAllAnimals={() => {
+            setFocusedPen(null);
+            setOpenModal('animals');
+          }}
+        />
       )}
 
       {/* Farmer Profile Modal */}

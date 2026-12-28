@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AnimalId, CropId, DecorationKind } from '../types';
+import { AnimalId, CropId, DecorationKind, MillId } from '../types';
 import { ProceduralTexturePack } from './textures';
 
 export interface AnimatedPropRefs {
@@ -11,7 +11,7 @@ export interface AnimatedPropRefs {
 }
 
 const OUTLINE_MAT = new THREE.MeshBasicMaterial({
-  color: 0x332419,
+  color: 0x26170f,
   side: THREE.BackSide,
 });
 
@@ -800,6 +800,44 @@ export function buildCropMesh(
       }
       break;
     }
+    case 'corn': {
+      const stalkMat = toonMat(tex, { color: 0x4b9930 });
+      const huskMat = toonMat(tex, { color: 0x6ac244 });
+      const cobMat = toonMat(tex, { color: 0xffcf33 });
+      const tasselMat = toonMat(tex, { color: 0xe6aa28 });
+      [
+        [-0.42, -0.34],
+        [0.42, -0.32],
+        [-0.38, 0.36],
+        [0.4, 0.34],
+        [0, 0],
+      ].forEach(([x, z], idx) => {
+        const stalk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.06, 0.075, 1.38 + (idx === 4 ? 0.18 : 0), 7),
+          stalkMat
+        );
+        stalk.position.set(x, 0.69 + (idx === 4 ? 0.09 : 0), z);
+        group.add(stalk);
+
+        // Golden corn cob sticking out from stalk
+        const cob = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.34, 4, 8), cobMat);
+        cob.position.set(x + (idx % 2 === 0 ? 0.15 : -0.15), 0.78, z + 0.08);
+        cob.rotation.z = idx % 2 === 0 ? -0.42 : 0.42;
+        group.add(cob);
+
+        // Green side leaf
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.14), huskMat);
+        leaf.position.set(x + (idx % 2 === 0 ? -0.16 : 0.16), 0.56, z);
+        leaf.rotation.z = idx % 2 === 0 ? 0.45 : -0.45;
+        group.add(leaf);
+
+        // Golden top tassel
+        const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.24, 6), tasselMat);
+        tassel.position.set(x, 1.48 + (idx === 4 ? 0.18 : 0), z);
+        group.add(tassel);
+      });
+      break;
+    }
     case 'tomato': {
       const fruitMat = toonMat(tex, { color: 0xf73b2d });
       [
@@ -914,6 +952,272 @@ export function buildCropMesh(
         stigma.position.set(x, 0.68, z);
         stigma.userData.noOutline = true;
         group.add(stigma);
+      });
+      break;
+    }
+    case 'potato': {
+      const tuberMat = toonMat(tex, { color: 0xc99652 });
+      const tuberDarkMat = toonMat(tex, { color: 0xa47236 });
+      const eyeMat = toonMat(tex, { color: 0x6b451a });
+      const sproutMat = toonMat(tex, { color: 0x5ea836 });
+      [
+        [-0.36, -0.26, 0.3],
+        [0.34, -0.28, -0.5],
+        [-0.32, 0.32, 0.8],
+        [0.36, 0.28, -0.2],
+        [0, 0.04, 0.15],
+      ].forEach(([x, z, rot], idx) => {
+        const tuber = new THREE.Mesh(
+          new THREE.SphereGeometry(idx === 4 ? 0.24 : 0.2, 10, 8),
+          idx % 2 === 0 ? tuberMat : tuberDarkMat
+        );
+        tuber.scale.set(1.28, 0.78, 0.96);
+        tuber.position.set(x, 0.15, z);
+        tuber.rotation.y = rot;
+        group.add(tuber);
+
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), eyeMat);
+        dot.position.set(x + 0.08, 0.25, z + 0.06);
+        dot.userData.noOutline = true;
+        group.add(dot);
+
+        const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), sproutMat);
+        bush.position.set(x, 0.44, z);
+        bush.scale.set(1.1, 0.85, 1.1);
+        group.add(bush);
+      });
+      break;
+    }
+    case 'fava_bean': {
+      const podMat = toonMat(tex, { color: 0x6ec244 });
+      const leafBushMat = toonMat(tex, { color: 0x458c2e });
+      [
+        [-0.38, -0.3],
+        [0.38, -0.28],
+        [-0.34, 0.34],
+        [0.36, 0.32],
+        [0, 0],
+      ].forEach(([x, z], idx) => {
+        const h = idx === 4 ? 0.98 : 0.82;
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, h, 6), stemMat);
+        stalk.position.set(x, h / 2, z);
+        group.add(stalk);
+
+        const foliage = new THREE.Mesh(new THREE.IcosahedronGeometry(0.26, 0), leafBushMat);
+        foliage.position.set(x, h * 0.78, z);
+        foliage.scale.set(1.0, 0.82, 1.0);
+        group.add(foliage);
+
+        const pod1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.28, 4, 7), podMat);
+        pod1.position.set(x + 0.16, h * 0.56, z + 0.08);
+        pod1.rotation.z = -0.38;
+        group.add(pod1);
+
+        const pod2 = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.24, 4, 7), podMat);
+        pod2.position.set(x - 0.15, h * 0.46, z - 0.06);
+        pod2.rotation.z = 0.42;
+        group.add(pod2);
+      });
+      break;
+    }
+    case 'cabbage': {
+      const outerLeafMat = toonMat(tex, { color: 0x489c4f });
+      const innerHeartMat = toonMat(tex, { color: 0x9ce075 });
+      [
+        [-0.36, -0.34],
+        [0.36, -0.34],
+        [-0.36, 0.34],
+        [0.36, 0.34],
+      ].forEach(([x, z]) => {
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 9), innerHeartMat);
+        head.scale.set(1.06, 0.9, 1.06);
+        head.position.set(x, 0.25, z);
+        group.add(head);
+
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2 + 0.3;
+          const petal = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 7), outerLeafMat);
+          petal.scale.set(1.15, 0.72, 0.55);
+          petal.position.set(
+            x + Math.cos(ang) * 0.19,
+            0.22,
+            z + Math.sin(ang) * 0.19
+          );
+          petal.rotation.y = -ang + Math.PI / 2;
+          petal.rotation.x = 0.42;
+          group.add(petal);
+        }
+      });
+      break;
+    }
+    case 'chia': {
+      const spikeMat = toonMat(tex, { color: 0x6f5ec7 });
+      const spikeTipMat = toonMat(tex, { color: 0xa290f0 });
+      const chiaLeafMat = toonMat(tex, { color: 0x4d9936 });
+      [
+        [-0.4, -0.34],
+        [0.38, -0.32],
+        [0, 0],
+        [-0.36, 0.36],
+        [0.4, 0.34],
+      ].forEach(([x, z], idx) => {
+        const h = idx === 2 ? 1.12 : 0.92;
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.05, h, 6), stemMat);
+        stalk.position.set(x, h / 2, z);
+        group.add(stalk);
+
+        const leafL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.13), chiaLeafMat);
+        leafL.position.set(x - 0.14, h * 0.44, z);
+        leafL.rotation.z = 0.48;
+        group.add(leafL);
+
+        const leafR = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.13), chiaLeafMat);
+        leafR.position.set(x + 0.14, h * 0.56, z);
+        leafR.rotation.z = -0.48;
+        group.add(leafR);
+
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.42, 7), spikeMat);
+        spike.position.set(x, h + 0.12, z);
+        group.add(spike);
+
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.075, 7, 7), spikeTipMat);
+        tip.position.set(x, h + 0.3, z);
+        tip.userData.noOutline = true;
+        group.add(tip);
+      });
+      break;
+    }
+    case 'flower': {
+      const palette = [0xf25ca2, 0xff8c42, 0xf7d046, 0xff6b8b, 0xc77dff];
+      const centerMat = toonMat(tex, { color: 0xffe066 });
+      [
+        [-0.38, -0.32],
+        [0.36, -0.3],
+        [0, 0],
+        [-0.36, 0.36],
+        [0.38, 0.32],
+      ].forEach(([x, z], idx) => {
+        const h = idx === 2 ? 0.78 : 0.62;
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.048, h, 6), stemMat);
+        stem.position.set(x, h / 2, z);
+        group.add(stem);
+
+        const petalMat = toonMat(tex, { color: palette[idx % palette.length] });
+        for (let i = 0; i < 5; i++) {
+          const ang = (i / 5) * Math.PI * 2;
+          const petal = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 7), petalMat);
+          petal.scale.set(1.0, 0.55, 1.0);
+          petal.position.set(
+            x + Math.cos(ang) * 0.14,
+            h + 0.04,
+            z + Math.sin(ang) * 0.14
+          );
+          group.add(petal);
+        }
+        const center = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), centerMat);
+        center.position.set(x, h + 0.08, z);
+        center.userData.noOutline = true;
+        group.add(center);
+      });
+      break;
+    }
+    case 'sarmahub': {
+      const frondMat = toonMat(tex, { color: 0x268572 });
+      const brightFrondMat = toonMat(tex, { color: 0x45b89e });
+      const budMat = toonMat(tex, {
+        color: 0xffd166,
+        emissive: 0x6e4f0a,
+        emissiveIntensity: 0.28,
+      });
+      [
+        [-0.38, -0.32],
+        [0.38, -0.32],
+        [0, 0],
+        [-0.36, 0.36],
+        [0.36, 0.36],
+      ].forEach(([x, z], idx) => {
+        const crownY = idx === 2 ? 0.54 : 0.42;
+        const base = new THREE.Mesh(new THREE.IcosahedronGeometry(0.26, 0), frondMat);
+        base.position.set(x, crownY * 0.58, z);
+        base.scale.set(1.1, 0.85, 1.1);
+        group.add(base);
+
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2 + idx * 0.4;
+          const frond = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.44, 6), brightFrondMat);
+          frond.position.set(
+            x + Math.cos(ang) * 0.15,
+            crownY + 0.12,
+            z + Math.sin(ang) * 0.15
+          );
+          frond.rotation.z = -Math.cos(ang) * 0.42;
+          frond.rotation.x = Math.sin(ang) * 0.42;
+          group.add(frond);
+        }
+
+        const bud = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), budMat);
+        bud.position.set(x, crownY + 0.32, z);
+        bud.userData.noOutline = true;
+        group.add(bud);
+      });
+      break;
+    }
+    case 'barley': {
+      const stalkMat = toonMat(tex, { color: 0xbfa34a });
+      const headMat = toonMat(tex, { color: 0xe3ca6d });
+      const awnMat = toonMat(tex, { color: 0xf7e7a1 });
+      for (let r = -1; r <= 1; r++) {
+        for (let c = -1; c <= 1; c++) {
+          const x = c * 0.42 + (r % 2) * 0.06;
+          const z = r * 0.42;
+          const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.048, 0.78, 6), stalkMat);
+          stalk.position.set(x, 0.39, z);
+          stalk.rotation.z = c * 0.1;
+          group.add(stalk);
+
+          const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.34, 4, 6), headMat);
+          head.position.set(x + c * 0.04, 0.86, z);
+          head.rotation.z = c * 0.28 + 0.12;
+          group.add(head);
+
+          const awn = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.26, 5), awnMat);
+          awn.position.set(x + c * 0.09, 1.12, z);
+          awn.rotation.z = c * 0.34 + 0.14;
+          awn.userData.noOutline = true;
+          group.add(awn);
+        }
+      }
+      break;
+    }
+    case 'fig': {
+      const trunkMat = toonMat(tex, { color: 0x7a5134 });
+      const figLeafMat = toonMat(tex, { color: 0x3f8a36 });
+      const figFruitMat = toonMat(tex, { color: 0x6f3382 });
+      const figHighlightMat = toonMat(tex, { color: 0x9b54ab });
+
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.14, 0.6, 7), trunkMat);
+      trunk.position.y = 0.3;
+      group.add(trunk);
+
+      const canopy = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), figLeafMat);
+      canopy.scale.set(1.12, 0.9, 1.12);
+      canopy.position.y = 0.84;
+      group.add(canopy);
+
+      [
+        [0.4, 0.76, 0.38],
+        [-0.38, 0.86, 0.34],
+        [0.08, 1.08, 0.44],
+        [0.34, 0.92, -0.34],
+        [-0.32, 0.74, -0.38],
+      ].forEach(([x, y, z], idx) => {
+        const fruit = new THREE.Mesh(
+          new THREE.SphereGeometry(0.155, 9, 9),
+          idx % 2 === 0 ? figFruitMat : figHighlightMat
+        );
+        fruit.scale.set(0.95, 1.18, 0.95);
+        fruit.position.set(x, y, z);
+        group.add(fruit);
       });
       break;
     }
@@ -1774,5 +2078,238 @@ export function buildPenIconPost(
 
   enableShadows(group);
   addAnimeOutlines(group, 1.045);
+  return group;
+}
+
+/**
+ * Rich composite 3D Feed Mill Machine with spinning gear/drum/flywheel, ingredient hopper,
+ * discharge chute, feed sack prop, and subtle puff chimney for active milling feedback.
+ */
+export function buildFeedMillMesh(
+  millId: MillId,
+  tex: ProceduralTexturePack
+): THREE.Group {
+  const group = new THREE.Group();
+
+  const configs: Record<
+    MillId,
+    {
+      body: number;
+      accent: number;
+      hopperFill: number;
+      sackBand: number;
+      metal: number;
+    }
+  > = {
+    chicken_mill: {
+      body: 0xfff1d6,
+      accent: 0xc9442b,
+      hopperFill: 0xffcf3d,
+      sackBand: 0xc9442b,
+      metal: 0x8b6a42,
+    },
+    sheep_goat_mill: {
+      body: 0xeef5df,
+      accent: 0x3e7a34,
+      hopperFill: 0x99d655,
+      sackBand: 0x3e7a34,
+      metal: 0x6f7a72,
+    },
+    pig_peacock_mill: {
+      body: 0xe1f4f0,
+      accent: 0x1e889b,
+      hopperFill: 0xe8486d,
+      sackBand: 0x1e889b,
+      metal: 0x5c727a,
+    },
+    cow_mill: {
+      body: 0xe6eef7,
+      accent: 0x3b66a8,
+      hopperFill: 0xf0be42,
+      sackBand: 0x3b66a8,
+      metal: 0x646e78,
+    },
+  };
+
+  const cfg = configs[millId];
+  const stoneMat = toonMat(tex, { map: tex.stone });
+  const bodyMat = toonMat(tex, { color: cfg.body });
+  const accentMat = toonMat(tex, { color: cfg.accent });
+  const woodMat = toonMat(tex, { color: 0x8f5b31 });
+  const darkWoodMat = toonMat(tex, { color: 0x5c381f });
+  const metalMat = toonMat(tex, { color: cfg.metal });
+  const brassMat = toonMat(tex, { color: 0xf5c84c });
+  const fillMat = toonMat(tex, { color: cfg.hopperFill });
+  const sackMat = toonMat(tex, { color: 0xe5cca0 });
+  const sackBandMat = toonMat(tex, { color: cfg.sackBand });
+
+  // Grounded stone plinth foundation (bottom flush at y=0)
+  const base = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.34, 2.25), stoneMat);
+  base.position.y = 0.17;
+  group.add(base);
+
+  // Main machine housing
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.52, 1.7), bodyMat);
+  body.position.set(0, 1.08, -0.05);
+  group.add(body);
+
+  // Corner timber beams
+  [
+    [-0.98, 1.08, 0.77],
+    [0.98, 1.08, 0.77],
+    [-0.98, 1.08, -0.87],
+    [0.98, 1.08, -0.87],
+  ].forEach(([bx, by, bz]) => {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.58, 0.16), darkWoodMat);
+    beam.position.set(bx, by, bz);
+    group.add(beam);
+  });
+
+  // Slanted pitched roof awning over machine
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.2, 2.08), accentMat);
+  roof.position.set(0, 1.98, -0.02);
+  roof.rotation.x = 0.14;
+  group.add(roof);
+
+  // Top funnel hopper for loading crop ingredients
+  const hopper = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.68, 0.3, 0.72, 10),
+    metalMat
+  );
+  hopper.position.set(0, 2.4, -0.08);
+  group.add(hopper);
+
+  const hopperRim = new THREE.Mesh(new THREE.TorusGeometry(0.69, 0.06, 8, 18), brassMat);
+  hopperRim.rotation.x = Math.PI / 2;
+  hopperRim.position.set(0, 2.74, -0.08);
+  group.add(hopperRim);
+
+  // Colorful visible mixed crop grain mound inside hopper
+  const grainMound = new THREE.Mesh(new THREE.SphereGeometry(0.56, 12, 8), fillMat);
+  grainMound.name = 'millGrain';
+  grainMound.scale.set(1, 0.42, 1);
+  grainMound.position.set(0, 2.66, -0.08);
+  grainMound.userData.noOutline = true;
+  group.add(grainMound);
+
+  // Distinct machine silhouettes: chimney pipe or side silo canister
+  const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.85, 10), metalMat);
+  chimney.position.set(-0.76, 2.48, -0.45);
+  group.add(chimney);
+  const chimneyCap = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 10), accentMat);
+  chimneyCap.position.set(-0.76, 2.92, -0.45);
+  group.add(chimneyCap);
+
+  // Animated steam puff group sitting above the chimney (toggled visible while crafting!)
+  const steamGroup = new THREE.Group();
+  steamGroup.name = 'millSteam';
+  steamGroup.visible = false;
+  const puffMat = new THREE.MeshBasicMaterial({
+    color: 0xfffef8,
+    transparent: true,
+    opacity: 0.9,
+  });
+  for (let i = 0; i < 4; i++) {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.2 + i * 0.06, 10, 10), puffMat);
+    puff.position.set(-0.76 + (i - 1.5) * 0.08, 3.16 + i * 0.34, -0.45);
+    puff.userData.baseY = 3.16;
+    puff.userData.phase = i * 0.72;
+    puff.userData.noOutline = true;
+    puff.castShadow = false;
+    steamGroup.add(puff);
+  }
+  group.add(steamGroup);
+
+  // Floating spinning golden anime star halo shown above the machine when feed is ready!
+  const readyStar = new THREE.Group();
+  readyStar.name = 'millReadyStar';
+  readyStar.position.set(0, 3.45, 0);
+  readyStar.visible = false;
+  const starMat = new THREE.MeshBasicMaterial({ color: 0xffe042 });
+  const starRimMat = new THREE.MeshBasicMaterial({ color: 0xff9b1f });
+  const diamond1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), starMat);
+  diamond1.scale.set(0.95, 1.32, 0.48);
+  diamond1.userData.noOutline = true;
+  readyStar.add(diamond1);
+  const diamond2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), starRimMat);
+  diamond2.rotation.z = Math.PI / 2;
+  diamond2.scale.set(0.95, 1.25, 0.44);
+  diamond2.userData.noOutline = true;
+  readyStar.add(diamond2);
+  const starHalo = new THREE.Mesh(
+    new THREE.TorusGeometry(0.56, 0.045, 6, 18),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 })
+  );
+  starHalo.rotation.x = Math.PI / 2;
+  starHalo.userData.noOutline = true;
+  readyStar.add(starHalo);
+  group.add(readyStar);
+
+  // Front discharge chute & wooden trough tray
+  const chute = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.36, 0.56), metalMat);
+  chute.position.set(0, 0.92, 0.95);
+  chute.rotation.x = 0.28;
+  group.add(chute);
+
+  const tray = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.12, 0.62), woodMat);
+  tray.position.set(0, 0.4, 1.0);
+  group.add(tray);
+
+  // Spinning flywheel / gear assembly mounted on right wall (rotates during crafting!)
+  const spinner = new THREE.Group();
+  spinner.name = 'millSpinner';
+  spinner.position.set(1.16, 1.12, -0.02);
+
+  const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.09, 8, 18), brassMat);
+  wheelRim.rotation.y = Math.PI / 2;
+  spinner.add(wheelRim);
+
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.28, 10), darkWoodMat);
+  axle.rotation.z = Math.PI / 2;
+  spinner.add(axle);
+
+  for (let i = 0; i < 4; i++) {
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.96, 0.11), accentMat);
+    spoke.rotation.x = (i * Math.PI) / 4;
+    spinner.add(spoke);
+  }
+  group.add(spinner);
+
+  // Extra machine-specific front crest & drum accent so each of the 4 reads uniquely at a glance
+  if (millId === 'sheep_goat_mill') {
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.95, 14), accentMat);
+    drum.rotation.z = Math.PI / 2;
+    drum.position.set(0, 1.48, 0.85);
+    group.add(drum);
+  } else if (millId === 'pig_peacock_mill') {
+    const glassTank = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.36, 0.36, 0.72, 14),
+      toonMat(tex, { color: 0xff8fab, transparent: true, opacity: 0.86 })
+    );
+    glassTank.position.set(-0.56, 1.38, 0.82);
+    glassTank.userData.noOutline = true;
+    group.add(glassTank);
+  } else if (millId === 'cow_mill') {
+    const miniSilo = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 1.35, 12), bodyMat);
+    miniSilo.position.set(-1.14, 1.0, 0.1);
+    group.add(miniSilo);
+    const miniCap = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.44, 12), accentMat);
+    miniCap.position.set(-1.14, 1.88, 0.1);
+    group.add(miniCap);
+  }
+
+  // Feed sack sitting beside the chute to visually signify output!
+  const sack = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), sackMat);
+  sack.scale.set(0.95, 1.18, 0.82);
+  sack.position.set(0.76, 0.56, 0.96);
+  group.add(sack);
+  const sackBand = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 6, 12), sackBandMat);
+  sackBand.rotation.x = Math.PI / 2;
+  sackBand.position.set(0.76, 0.72, 0.96);
+  sackBand.userData.noOutline = true;
+  group.add(sackBand);
+
+  enableShadows(group);
+  addAnimeOutlines(group, 1.04);
   return group;
 }
